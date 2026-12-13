@@ -15,8 +15,8 @@ Here is the source code:
 **Original Function:**
 
 <!-- cmdrun cargo run --example simple_example -->
-![Original Function](images/simple_example_f.png)
+![Original Function](images/simple_example_f.svg)
 
 **Hankel Transform (QDHT):**
 
-![Hankel Transform](images/simple_example_ht.png)
+![Hankel Transform](images/simple_example_ht.svg)

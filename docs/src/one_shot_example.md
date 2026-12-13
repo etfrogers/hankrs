@@ -14,16 +14,16 @@ Here is the source code:
 **Original Function (Jinc):**
 
 <!-- cmdrun cargo run --example one_shot_example -->
-![Original Function](images/one_shot_example_f.png)
+![Original Function](images/one_shot_example_f.svg)
 
 **Hankel Transform (Top Hat):**
 
-![Hankel Transform](images/one_shot_example_ht.png)
+![Hankel Transform](images/one_shot_example_ht.svg)
 
 **Original Function (Top Hat):**
 
-![Top Hat Function](images/one_shot_example_tophat.png)
+![Top Hat Function](images/one_shot_example_tophat.svg)
 
 **Hankel Transform (Jinc):**
 
-![Hankel Transform of Top Hat](images/one_shot_example_jinc.png)
+![Hankel Transform of Top Hat](images/one_shot_example_jinc.svg)

@@ -15,21 +15,21 @@ Here is the source code:
 **Initial Electric Field Distribution:**
 
 <!-- cmdrun cargo run --example usage_example -->
-![Initial Field](images/usage_example_initial_field.png)
+![Initial Field](images/usage_example_initial_field.svg)
 
-![K Vector](images/usage_example_k_vector.png)
+![K Vector](images/usage_example_k_vector.svg)
 
 **Radial Field Intensity as a Function of Propagation:**
-![Field Intensity](images/usage_example_irz.png)
+![Field Intensity](images/usage_example_irz.svg)
 
 Because the intensity drops as the beam expands, it might be difficult to clearly see the beam growing in \\(r\\). To show that better, let's plot the intensity normalised such that the peak intensity at each \\(z\\) coordinate is identical.
 
 **Normalised Radial Field Intensity:**
 
-![Normalised Field Intensity](images/usage_example_irz_norm.png)
+![Normalised Field Intensity](images/usage_example_irz_norm.svg)
 
 **Vectorised Approach Match:**
 
 We can also verify that propagating it using the vectorised array matches the loop exactly.
 
-![Vectorised Intensity](images/usage_example_irz_vec.png)
+![Vectorised Intensity](images/usage_example_irz_vec.svg)

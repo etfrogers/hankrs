@@ -75,7 +75,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let r_max = 5e-3;
     let r = Array1::linspace(0.0, r_max, nr);
 
-    let nz = 100;
+    let nz = 500;
     let z_max = 0.1;
     let z = Array1::linspace(0.0, z_max, nz);
 
@@ -95,7 +95,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let single_shot_intensity = propagate_using_single_shot(&r, &field, nr, nz, &z, k0);
     let duration = start.elapsed();
     println!(
-        "Single shot propagation took {:.2?} s",
+        "Single shot propagation took {:.2?} s\n",
         duration.as_secs_f64()
     );
 
@@ -111,7 +111,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let r_mm = r.mapv(|val| val * 1e3);
 
     imagesc(
-        "speed_usage_single_shot.png",
+        "speed_usage_single_shot.svg",
         &z_mm,
         &r_mm,
         &single_shot_intensity,
@@ -122,7 +122,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     )?;
 
     imagesc(
-        "speed_usage_object.png",
+        "speed_usage_object.svg",
         &z_mm,
         &r_mm,
         &object_intensity,

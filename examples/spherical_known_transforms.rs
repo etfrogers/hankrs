@@ -37,7 +37,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let f_linear = r_linear.mapv(|r| (-a * r.powi(2)).exp());
 
     plot_1d_original_and_transform(
-        "spherical_known_transforms_gaussian.png",
+        "spherical_known_transforms_gaussian.svg",
         &r_linear,
         &f_linear,
         "Gaussian function: exp(-r²)",
@@ -97,7 +97,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let f_hat_linear = r_hat_linear.mapv(|r| if r < a_hat { 1.0 } else { 0.0 });
 
     plot_1d_original_and_transform(
-        "spherical_known_transforms_tophat.png",
+        "spherical_known_transforms_tophat.svg",
         &r_hat_linear,
         &f_hat_linear,
         "Top-hat function: 1 for r < a",

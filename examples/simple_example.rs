@@ -14,7 +14,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let f = radius.mapv(|rad| bessel_j(1.0, rad).unwrap() / rad);
 
     plot_1d(
-        "simple_example_f.png",
+        "simple_example_f.svg",
         &radius,
         &f,
         "Jinc Function",
@@ -29,7 +29,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // As expected, this is a top-hat function bandlimited to k<1, except for numerical error.
     plot_1d(
-        "simple_example_ht.png",
+        "simple_example_ht.svg",
         &transformer.kr(),
         &ht,
         "Hankel Transform",

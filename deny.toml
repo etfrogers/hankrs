@@ -7,10 +7,7 @@ all-features = true
 # Enables the modern version 2 schema rules
 version = 2
 # If you need to ignore specific advisories, add them here
-ignore = [
-    # ttf-parser is unmaintained upstream; transitive dev-dependency via plotters for benchmark graphs
-    "RUSTSEC-2026-0192",
-]
+ignore = []
 
 [licenses]
 # Enables the modern version 2 schema rules

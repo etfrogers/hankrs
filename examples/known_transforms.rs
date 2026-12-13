@@ -45,7 +45,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         kr_linear.mapv(|k: f64| 2.0 * PI * (1.0 / (2.0 * a * a)) * (-k * k / (4.0 * a * a)).exp());
 
     plot_1d_original_and_transform(
-        "known_transforms_gaussian.png",
+        "known_transforms_gaussian.svg",
         &radius,
         &f,
         "Gaussian function",
@@ -76,7 +76,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let expected_f = r_linear.mapv(|rad: f64| (-a * a * rad * rad).exp());
 
     plot_1d_original_and_transform(
-        "known_transforms_inv_gaussian.png",
+        "known_transforms_inv_gaussian.svg",
         &kr2,
         &ht,
         "Hankel transform - Gaussian function",
@@ -125,7 +125,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let title_orig = format!("Generalised jinc function, order = {order}");
         let title_trans = format!("Hankel transform - generalised top-hat, order = {order}");
         plot_1d_original_and_transform(
-            &format!("known_transforms_tophat_{order}.png"),
+            &format!("known_transforms_tophat_{order}.svg"),
             &r3,
             &f,
             &title_orig,
@@ -170,7 +170,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let title_orig = format!("Generalised top-hat function, order = {order}");
         let title_trans = format!("Hankel transform - generalised jinc, order = {order}");
         plot_1d_original_and_transform(
-            &format!("known_transforms_jinc_{order}.png"),
+            &format!("known_transforms_jinc_{order}.svg"),
             &r4,
             &f_orig_linear,
             &title_orig,
@@ -210,7 +210,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let f5_linear = r_linear.mapv(|r| 1.0 / (r * r + a5 * a5));
 
     plot_1d_original_and_transform(
-        "known_transforms_k0.png",
+        "known_transforms_k0.svg",
         &r_linear,
         &f5_linear,
         "1/(r^2 + a^2)",

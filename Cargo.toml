@@ -51,7 +51,8 @@ openblas-src = { version = "0.10", default-features = false, features = ["system
 [dev-dependencies]
 rstest = "0.26.1"
 rstest_reuse = "0.7.0"
-plotters = "0.3.7"
+# do not use default features below, to avoid dependencies on unmaintained chrono and ttf-parser
+plotters = { version = "0.3.7", default-features = false, features = ["svg_backend", "line_series", "area_series", "point_series"] }
 criterion = "0.8.2"
 rand = "0.9.2"
 

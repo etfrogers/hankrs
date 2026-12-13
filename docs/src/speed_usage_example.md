@@ -20,5 +20,5 @@ The struct-based approach completes in a fraction of a second, yielding roughly 
 
 To verify they output exactly the same data, we can plot the resulting beam propagation for both approaches:
 
-![Single Shot Output](images/speed_usage_single_shot.png)
-![Object Output](images/speed_usage_object.png)
+![Single Shot Output](images/speed_usage_single_shot.svg)
+![Object Output](images/speed_usage_object.svg)
