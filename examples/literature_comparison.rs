@@ -55,7 +55,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
         let title = format!("Hankel Transform, p={p}");
         plot_1d_compare(
-            &format!("lit_comp_sinc_ht_{p}.png"),
+            &format!("lit_comp_sinc_ht_{p}.svg"),
             &v_linear,
             &expected_ht_linear,
             &v,
@@ -70,7 +70,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         )?;
 
         plot_1d(
-            &format!("lit_comp_sinc_error_{p}.png"),
+            &format!("lit_comp_sinc_error_{p}.svg"),
             &v,
             &dynamical_error,
             "Dynamical error",
@@ -115,7 +115,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let v = transformer.kr().mapv(|k| k / (2.0 * PI));
     plot_1d_compare(
-        "lit_comp_fig3_ht.png",
+        "lit_comp_fig3_ht.svg",
         &v_linear,
         &expected_ht_linear,
         &v,
@@ -133,7 +133,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let func_linear = r_linear.mapv(|rad| if rad <= a { rad.powi(p) } else { 0.0 });
 
     plot_1d_compare(
-        "lit_comp_fig3_retrieved.png",
+        "lit_comp_fig3_retrieved.svg",
         &r_linear,
         &func_linear,
         &r,

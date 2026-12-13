@@ -17,19 +17,19 @@ Finally, we look at the function \\(f(r) = \frac{1}{r^2 + a^2}\\), the Hankel tr
 
 ## Gaussian Function
 <!-- cmdrun cargo run --example known_transforms -->
-![Gaussian Function HT](images/known_transforms_gaussian.png)
+![Gaussian Function HT](images/known_transforms_gaussian.svg)
 
-![Inverse Gaussian Function HT](images/known_transforms_inv_gaussian.png)
+![Inverse Gaussian Function HT](images/known_transforms_inv_gaussian.svg)
 
 ## Generalised Jinc to Top-Hat
-![Top-Hat Order 0](images/known_transforms_tophat_0.png)
-![Top-Hat Order 1](images/known_transforms_tophat_1.png)
-![Top-Hat Order 4](images/known_transforms_tophat_4.png)
+![Top-Hat Order 0](images/known_transforms_tophat_0.svg)
+![Top-Hat Order 1](images/known_transforms_tophat_1.svg)
+![Top-Hat Order 4](images/known_transforms_tophat_4.svg)
 
 ## Generalised Top-Hat to Jinc
-![Jinc Order 0](images/known_transforms_jinc_0.png)
-![Jinc Order 1](images/known_transforms_jinc_1.png)
-![Jinc Order 4](images/known_transforms_jinc_4.png)
+![Jinc Order 0](images/known_transforms_jinc_0.svg)
+![Jinc Order 1](images/known_transforms_jinc_1.svg)
+![Jinc Order 4](images/known_transforms_jinc_4.svg)
 
 ## K0 Function
-![K0 HT](images/known_transforms_k0.png)
+![K0 HT](images/known_transforms_k0.svg)

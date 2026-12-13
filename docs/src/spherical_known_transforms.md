@@ -32,7 +32,7 @@ The order-0 spherical Hankel transform of the Gaussian \\(f(r) = e^{-ar^2}\\) is
 $$H_\text{sph}\{e^{-ar^2}\}(k) = \frac{\sqrt{\pi}}{4\\, a^{3/2}}\\, e^{-k^2 / 4a}$$
 
 <!-- cmdrun cargo run --example spherical_known_transforms -->
-![Gaussian function and its spherical Hankel transform](images/spherical_known_transforms_gaussian.png)
+![Gaussian function and its spherical Hankel transform](images/spherical_known_transforms_gaussian.svg)
 
 The SQDHT (circles) closely follows the analytical result (solid line) across the
 entire wavenumber range.
@@ -46,7 +46,7 @@ $$H_\text{sph}\{f\}(k) = \frac{\sin(ka) - ka\cos(ka)}{k^3}$$
 This is the 3-D analogue of the familiar jinc function that arises in the
 standard (2-D radially-symmetric) Hankel transform.
 
-![Top-hat function and its spherical Hankel transform](images/spherical_known_transforms_tophat.png)
+![Top-hat function and its spherical Hankel transform](images/spherical_known_transforms_tophat.svg)
 
 The oscillatory decay of the transform reflects the sharp edge of the top-hat,
 again in excellent agreement with the analytical formula.

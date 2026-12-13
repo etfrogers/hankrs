@@ -43,7 +43,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let abs_er_h = er_h.mapv(|c| c.norm_sqr());
 
     plot_1d_compare(
-        "usage_example_initial_field.png",
+        "usage_example_initial_field.svg",
         &r_mm,
         &abs_er,
         &transformer_r_mm,
@@ -60,7 +60,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let abs_ekr_h = ekr_h.mapv(|c| c.norm_sqr());
     let ht_max = abs_ekr_h.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     plot_1d(
-        "usage_example_k_vector.png",
+        "usage_example_k_vector.svg",
         &transformer.kr(),
         &abs_ekr_h,
         "Radial wave-vector distribution",
@@ -96,7 +96,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // radius and propagation distance.
 
     imagesc(
-        "usage_example_irz.png",
+        "usage_example_irz.svg",
         &z_mm,
         &r_mm,
         &irz,
@@ -124,7 +124,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     imagesc(
-        "usage_example_irz_norm.png",
+        "usage_example_irz_norm.svg",
         &z_mm,
         &r_mm,
         &irz_norm,
@@ -149,7 +149,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Now plot the result to check it is the same as the loop approach
     imagesc(
-        "usage_example_irz_vec.png",
+        "usage_example_irz_vec.svg",
         &z_mm,
         &r_mm,
         &irz_vec,

@@ -30,7 +30,7 @@ pub fn plot_1d(
     y_range: std::ops::Range<f64>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let path = get_image_path(filename);
-    let root = BitMapBackend::new(&path, (640, 480)).into_drawing_area();
+    let root = SVGBackend::new(&path, (640, 480)).into_drawing_area();
     root.fill(&WHITE)?;
 
     let mut chart = ChartBuilder::on(&root)
@@ -68,7 +68,7 @@ pub fn plot_1d_compare(
     y_range: std::ops::Range<f64>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let path = get_image_path(filename);
-    let root = BitMapBackend::new(&path, (640, 480)).into_drawing_area();
+    let root = SVGBackend::new(&path, (640, 480)).into_drawing_area();
     root.fill(&WHITE)?;
 
     let mut chart = ChartBuilder::on(&root)
@@ -129,7 +129,7 @@ pub fn plot_1d_original_and_transform(
     y_range_trans: std::ops::Range<f64>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let path = get_image_path(filename);
-    let root = BitMapBackend::new(&path, (800, 600)).into_drawing_area();
+    let root = SVGBackend::new(&path, (800, 600)).into_drawing_area();
     root.fill(&WHITE)?;
 
     let (upper, lower) = root.split_vertically(300);
@@ -210,7 +210,7 @@ pub fn imagesc(
     y_range: Range<f64>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let path = get_image_path(filename);
-    let root = BitMapBackend::new(&path, (640, 480)).into_drawing_area();
+    let root = SVGBackend::new(&path, (640, 480)).into_drawing_area();
     root.fill(&WHITE)?;
 
     let x_min = *x.first().unwrap_or(&0.0);
@@ -241,9 +241,27 @@ pub fn imagesc(
     let z_max = z.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     let z_range = z_max - z_min;
 
+    // Filter y indices to those visible in y_range and downsample to keep SVG compact
+    let y_indices: Vec<usize> = y
+        .iter()
+        .enumerate()
+        .filter(|&(_, &yi)| yi + dy >= y_range.start && yi <= y_range.end)
+        .map(|(j, _)| j)
+        .collect();
+    let max_cells = 200;
+    let x_step = nx.div_ceil(max_cells).max(1);
+    let y_step = y_indices.len().div_ceil(max_cells).max(1);
+    #[allow(clippy::cast_precision_loss)]
+    let cell_dx = dx * (x_step as f64);
+    #[allow(clippy::cast_precision_loss)]
+    let cell_dy = dy * (y_step as f64);
+    let y_sampled: Vec<usize> = y_indices.into_iter().step_by(y_step).collect();
+
     // Use a color map (Viridis-like or simple heatmap)
-    chart.draw_series(x.iter().enumerate().flat_map(|(i, &xi)| {
-        y.iter().enumerate().map(move |(j, &yi)| {
+    chart.draw_series((0..nx).step_by(x_step).flat_map(|i| {
+        let xi = x[i];
+        y_sampled.iter().map(move |&j| {
+            let yi = y[j];
             // array2 is typically accessed by (row, col) which corresponds to (y, x) or (x, y) depending on conventions.
             // python example: z = Irz, dimensions: z.shape == (nr, Nz), so (y, x).
             let val = z[[j, i]];
@@ -257,7 +275,7 @@ pub fn imagesc(
             let hue = (1.0 - norm) * 240.0; // 240 is blue, 0 is red
             let color = HSLColor(hue / 360.0, 1.0, 0.5);
 
-            Rectangle::new([(xi, yi), (xi + dx, yi + dy)], color.filled())
+            Rectangle::new([(xi, yi), (xi + cell_dx, yi + cell_dy)], color.filled())
         })
     }))?;
 
