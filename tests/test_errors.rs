@@ -78,7 +78,8 @@ fn test_panic_transform_2d_f64_invalid_axis() {
     use hankrs::HankelScalar;
     let matrix = ndarray::Array2::<f64>::zeros((4, 4));
     let input = ndarray::Array2::<f64>::zeros((4, 4));
-    f64::transform_2d(&matrix, &input, ndarray::Axis(2));
+    let mut out = ndarray::Array2::<f64>::zeros((4, 4));
+    f64::transform_2d_into(&matrix, &input, ndarray::Axis(2), 1.0, &mut out);
 }
 
 #[test]
@@ -88,7 +89,8 @@ fn test_panic_transform_2d_complex_invalid_axis() {
     use num_complex::Complex64;
     let matrix = ndarray::Array2::<f64>::zeros((4, 4));
     let input = ndarray::Array2::<Complex64>::zeros((4, 4));
-    Complex64::transform_2d(&matrix, &input, ndarray::Axis(2));
+    let mut out = ndarray::Array2::<Complex64>::zeros((4, 4));
+    Complex64::transform_2d_into(&matrix, &input, ndarray::Axis(2), 1.0, &mut out);
 }
 
 #[test]
@@ -97,4 +99,22 @@ fn test_panic_qdht_axis_out_of_bounds() {
     let transformer = HankelTransform::new(0, 10.0, 256).unwrap();
     let data = ndarray::Array2::<f64>::zeros((256, 10));
     let _ = transformer.qdht(&data, ndarray::Axis(2));
+}
+
+#[test]
+#[should_panic(expected = "must have the same size")]
+fn test_panic_qdht_into_output_shape_mismatch() {
+    let transformer = HankelTransform::new(0, 10.0, 256).unwrap();
+    let data = ndarray::Array2::<f64>::zeros((256, 10));
+    let mut wrong_out = ndarray::Array2::<f64>::zeros((256, 9));
+    transformer.qdht_into(&data, ndarray::Axis(0), &mut wrong_out);
+}
+
+#[test]
+#[should_panic(expected = "must have the same size")]
+fn test_panic_iqdht_into_output_shape_mismatch() {
+    let transformer = HankelTransform::new(0, 10.0, 256).unwrap();
+    let data = ndarray::Array1::<f64>::zeros(256);
+    let mut wrong_out = ndarray::Array1::<f64>::zeros(128);
+    transformer.iqdht_into(&data, ndarray::Axis(0), &mut wrong_out);
 }
