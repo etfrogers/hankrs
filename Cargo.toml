@@ -64,7 +64,3 @@ debug = true
 [[bench]]
 name = "hankel_benchmark"
 harness = false
-
-[[bench]]
-name = "complex_axis1_microbench"
-harness = false
