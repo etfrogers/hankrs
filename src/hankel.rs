@@ -235,37 +235,40 @@ impl HankelScalar for Complex<f64> {
                     return;
                 }
                 Axis(1) => {
-                    const TRY_NON_ALLOC_2D: bool = true;
-                    if TRY_NON_ALLOC_2D {
+                    // with BLAS available, the fallback case below is faster,
+                    // but without BLAS, this strided approach is quicker
+                    #[cfg(not(feature = "blas"))]
+                    {
                         let (m, n) = input.dim();
 
-                        // Reinterpret (m, n) Complex<f64> as (m, n, 2) f64 where Axis(2) is [re, im]
                         let in_3d =
                             ArrayView3::from_shape((m, n, 2), bytemuck::cast_slice(in_slice))
                                 .unwrap();
-                        let in_re = in_3d.index_axis(Axis(2), 0); // shape (m, n), strides (2*n, 2)
-                        let in_im = in_3d.index_axis(Axis(2), 1); // shape (m, n), strides (2*n, 2)
+                        let in_re = in_3d.index_axis(Axis(2), 0);
+                        let in_im = in_3d.index_axis(Axis(2), 1);
 
-                        // Split out_3d along Axis(2) into two disjoint mutable views
                         let out_3d = ArrayViewMut3::from_shape(
                             (m, n, 2),
                             bytemuck::cast_slice_mut(out_slice),
                         )
                         .unwrap();
                         let (out_re_3d, out_im_3d) = out_3d.split_at(Axis(2), 1);
-                        let mut out_re = out_re_3d.index_axis_move(Axis(2), 0); // shape (m, n), strides (2*n, 2)
-                        let mut out_im = out_im_3d.index_axis_move(Axis(2), 0); // shape (m, n), strides (2*n, 2)
+                        let mut out_re = out_re_3d.index_axis_move(Axis(2), 0);
+                        let mut out_im = out_im_3d.index_axis_move(Axis(2), 0);
 
                         let matrix_t = matrix.t();
-                        general_mat_mul(scaling, &in_re, &matrix_t, 0.0, &mut out_re);
-                        general_mat_mul(scaling, &in_im, &matrix_t, 0.0, &mut out_im);
+                        rayon::join(
+                            || general_mat_mul(scaling, &in_re, &matrix_t, 0.0, &mut out_re),
+                            || general_mat_mul(scaling, &in_im, &matrix_t, 0.0, &mut out_im),
+                        );
                         return;
                     }
                 }
                 _ => unreachable!(),
             }
         }
-        // Fallback for non-contiguous / F-order views
+        // Fallback for non-contiguous / F-order views (and
+        // Axis(1) when BLAS is enabled)
         //
         // Because the transform matrix M is purely real, M * (R + i*I) = (M * R) + i * (M * I).
         // Computing two real GEMMs avoids the 4x matrix multiplications of a generic complex
