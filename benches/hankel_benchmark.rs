@@ -30,12 +30,18 @@ fn bench_transforming(c: &mut Criterion) {
         let transformer = HankelTransform::new(0, 10.0, *size).unwrap();
         let r = transformer.radius();
         let f = r.mapv(|rad| (-rad * rad).exp());
+        let mut out = ndarray::Array1::<f64>::zeros(f.raw_dim());
 
         group.bench_with_input(
             criterion::BenchmarkId::from_parameter(size),
             size,
             |b, &_n| b.iter(|| transformer.qdht(black_box(&f), Axis(0))),
         );
+        group.bench_with_input(criterion::BenchmarkId::new("into", size), size, |b, &_n| {
+            b.iter(|| {
+                transformer.qdht_into(black_box(&f), Axis(0), black_box(&mut out));
+            });
+        });
     }
     group.finish();
 }
@@ -49,12 +55,18 @@ fn bench_transforming1d_complex(c: &mut Criterion) {
         let transformer = HankelTransform::new(0, 10.0, *size).unwrap();
         let r = transformer.radius();
         let f = r.mapv(|rad| Complex::new((-rad * rad).exp(), 0.1));
+        let mut out = ndarray::Array1::<Complex<f64>>::zeros(f.raw_dim());
 
         group.bench_with_input(
             criterion::BenchmarkId::from_parameter(size),
             size,
             |b, &_n| b.iter(|| transformer.qdht(black_box(&f), Axis(0))),
         );
+        group.bench_with_input(criterion::BenchmarkId::new("into", size), size, |b, &_n| {
+            b.iter(|| {
+                transformer.qdht_into(black_box(&f), Axis(0), black_box(&mut out));
+            });
+        });
     }
     group.finish();
 }
@@ -69,12 +81,18 @@ fn bench_transforming2d(c: &mut Criterion) {
         for mut row in f.rows_mut() {
             row.assign(&r.mapv(|rad| (-rad * rad).exp()));
         }
+        let mut out = ndarray::Array2::<f64>::zeros(f.raw_dim());
 
         group.bench_with_input(
             criterion::BenchmarkId::from_parameter(size),
             size,
             |b, &_n| b.iter(|| transformer.qdht(black_box(&f), Axis(1))),
         );
+        group.bench_with_input(criterion::BenchmarkId::new("into", size), size, |b, &_n| {
+            b.iter(|| {
+                transformer.qdht_into(black_box(&f), Axis(1), black_box(&mut out));
+            });
+        });
     }
     group.finish();
 }
@@ -90,12 +108,18 @@ fn bench_transforming3d(c: &mut Criterion) {
         for mut row in f.rows_mut() {
             row.assign(&r.mapv(|rad| (-rad * rad).exp()));
         }
+        let mut out = ndarray::Array3::<f64>::zeros(f.raw_dim());
 
         group.bench_with_input(
             criterion::BenchmarkId::from_parameter(size),
             size,
             |b, &_n| b.iter(|| transformer.qdht(black_box(&f), Axis(2))),
         );
+        group.bench_with_input(criterion::BenchmarkId::new("into", size), size, |b, &_n| {
+            b.iter(|| {
+                transformer.qdht_into(black_box(&f), Axis(2), black_box(&mut out));
+            });
+        });
     }
     group.finish();
 }
@@ -111,12 +135,18 @@ fn bench_transforming3d_middle_axis(c: &mut Criterion) {
         for mut lane in f.lanes_mut(Axis(1)) {
             lane.assign(&profile);
         }
+        let mut out = ndarray::Array3::<f64>::zeros(f.raw_dim());
 
         group.bench_with_input(
             criterion::BenchmarkId::from_parameter(size),
             size,
             |b, &_n| b.iter(|| transformer.qdht(black_box(&f), Axis(1))),
         );
+        group.bench_with_input(criterion::BenchmarkId::new("into", size), size, |b, &_n| {
+            b.iter(|| {
+                transformer.qdht_into(black_box(&f), Axis(1), black_box(&mut out));
+            });
+        });
     }
     group.finish();
 }
@@ -141,6 +171,19 @@ fn bench_roundtrip_f64(c: &mut Criterion) {
                 cur
             });
         });
+
+        let mut buf_r = ndarray::Array1::<f64>::zeros(f0.raw_dim());
+        let mut buf_v = ndarray::Array1::<f64>::zeros(f0.raw_dim());
+        group.bench_function("1d_256_into", |b| {
+            b.iter(|| {
+                buf_r.assign(&f0);
+                for _ in 0..STEPS {
+                    transformer.qdht_into(black_box(&buf_r), Axis(0), black_box(&mut buf_v));
+                    transformer.iqdht_into(black_box(&buf_v), Axis(0), black_box(&mut buf_r));
+                }
+                black_box(&buf_r);
+            });
+        });
     }
 
     // 2D ping-pong (larger buffer: 100 x 1024 = ~800 KB per buffer)
@@ -162,6 +205,19 @@ fn bench_roundtrip_f64(c: &mut Criterion) {
                 cur
             });
         });
+
+        let mut buf_r = ndarray::Array2::<f64>::zeros(f0.raw_dim());
+        let mut buf_v = ndarray::Array2::<f64>::zeros(f0.raw_dim());
+        group.bench_function("2d_100x1024_into", |b| {
+            b.iter(|| {
+                buf_r.assign(&f0);
+                for _ in 0..STEPS {
+                    transformer.qdht_into(black_box(&buf_r), Axis(1), black_box(&mut buf_v));
+                    transformer.iqdht_into(black_box(&buf_v), Axis(1), black_box(&mut buf_r));
+                }
+                black_box(&buf_r);
+            });
+        });
     }
 
     group.finish();
@@ -179,12 +235,18 @@ fn bench_transforming2d_complex_axis1(c: &mut Criterion) {
         for mut row in f.rows_mut() {
             row.assign(&r.mapv(|rad| Complex::new((-rad * rad).exp(), 0.1)));
         }
+        let mut out = ndarray::Array2::<Complex<f64>>::zeros(f.raw_dim());
 
         group.bench_with_input(
             criterion::BenchmarkId::from_parameter(size),
             size,
             |b, &_n| b.iter(|| transformer.qdht(black_box(&f), Axis(1))),
         );
+        group.bench_with_input(criterion::BenchmarkId::new("into", size), size, |b, &_n| {
+            b.iter(|| {
+                transformer.qdht_into(black_box(&f), Axis(1), black_box(&mut out));
+            });
+        });
     }
     group.finish();
 }
@@ -199,9 +261,15 @@ fn bench_beam_batch(c: &mut Criterion) {
     for mut col in f.columns_mut() {
         col.assign(&r.mapv(|rad| Complex::new((-rad * rad).exp(), 0.1)));
     }
+    let mut out = ndarray::Array2::<Complex<f64>>::zeros(f.raw_dim());
 
     group.bench_function("iqdht_2d", |b| {
         b.iter(|| transformer.iqdht(black_box(&f), Axis(0)));
+    });
+    group.bench_function("iqdht_2d_into", |b| {
+        b.iter(|| {
+            transformer.iqdht_into(black_box(&f), Axis(0), black_box(&mut out));
+        });
     });
 
     group.finish();
