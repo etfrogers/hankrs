@@ -40,6 +40,25 @@ fn bench_transforming(c: &mut Criterion) {
     group.finish();
 }
 
+fn bench_transforming1d_complex(c: &mut Criterion) {
+    use num_complex::Complex;
+
+    let mut group = c.benchmark_group("qdht1d_complex");
+
+    for size in &[256, 1024] {
+        let transformer = HankelTransform::new(0, 10.0, *size).unwrap();
+        let r = transformer.radius();
+        let f = r.mapv(|rad| Complex::new((-rad * rad).exp(), 0.1));
+
+        group.bench_with_input(
+            criterion::BenchmarkId::from_parameter(size),
+            size,
+            |b, &_n| b.iter(|| transformer.qdht(black_box(&f), Axis(0))),
+        );
+    }
+    group.finish();
+}
+
 fn bench_transforming2d(c: &mut Criterion) {
     let mut group = c.benchmark_group("qdht2d");
 
@@ -81,6 +100,95 @@ fn bench_transforming3d(c: &mut Criterion) {
     group.finish();
 }
 
+fn bench_transforming3d_middle_axis(c: &mut Criterion) {
+    let mut group = c.benchmark_group("qdht3d_middle_axis");
+
+    for size in &[256] {
+        let transformer = HankelTransform::new(0, 10.0, *size).unwrap();
+        let r = transformer.radius();
+        let mut f = ndarray::Array3::<f64>::zeros((10, *size, 10));
+        let profile = r.mapv(|rad| (-rad * rad).exp());
+        for mut lane in f.lanes_mut(Axis(1)) {
+            lane.assign(&profile);
+        }
+
+        group.bench_with_input(
+            criterion::BenchmarkId::from_parameter(size),
+            size,
+            |b, &_n| b.iter(|| transformer.qdht(black_box(&f), Axis(1))),
+        );
+    }
+    group.finish();
+}
+
+fn bench_roundtrip_f64(c: &mut Criterion) {
+    let mut group = c.benchmark_group("roundtrip_10x");
+    const STEPS: usize = 10;
+
+    // 1D ping-pong (small buffer: tests allocation overhead vs compute)
+    {
+        let transformer = HankelTransform::new(0, 10.0, 256).unwrap();
+        let r = transformer.radius();
+        let f0 = r.mapv(|rad| (-rad * rad).exp());
+
+        group.bench_function("1d_256_alloc", |b| {
+            b.iter(|| {
+                let mut cur = f0.clone();
+                for _ in 0..STEPS {
+                    let fv = transformer.qdht(black_box(&cur), Axis(0));
+                    cur = transformer.iqdht(black_box(&fv), Axis(0));
+                }
+                cur
+            });
+        });
+    }
+
+    // 2D ping-pong (larger buffer: 100 x 1024 = ~800 KB per buffer)
+    {
+        let transformer = HankelTransform::new(0, 10.0, 1024).unwrap();
+        let r = transformer.radius();
+        let mut f0 = ndarray::Array2::<f64>::zeros((100, 1024));
+        for mut row in f0.rows_mut() {
+            row.assign(&r.mapv(|rad| (-rad * rad).exp()));
+        }
+
+        group.bench_function("2d_100x1024_alloc", |b| {
+            b.iter(|| {
+                let mut cur = f0.clone();
+                for _ in 0..STEPS {
+                    let fv = transformer.qdht(black_box(&cur), Axis(1));
+                    cur = transformer.iqdht(black_box(&fv), Axis(1));
+                }
+                cur
+            });
+        });
+    }
+
+    group.finish();
+}
+
+fn bench_transforming2d_complex_axis1(c: &mut Criterion) {
+    use num_complex::Complex;
+
+    let mut group = c.benchmark_group("qdht2d_complex_axis1");
+
+    for size in &[256, 1024] {
+        let transformer = HankelTransform::new(0, 10.0, *size).unwrap();
+        let r = transformer.radius();
+        let mut f = ndarray::Array2::<Complex<f64>>::zeros((100, *size));
+        for mut row in f.rows_mut() {
+            row.assign(&r.mapv(|rad| Complex::new((-rad * rad).exp(), 0.1)));
+        }
+
+        group.bench_with_input(
+            criterion::BenchmarkId::from_parameter(size),
+            size,
+            |b, &_n| b.iter(|| transformer.qdht(black_box(&f), Axis(1))),
+        );
+    }
+    group.finish();
+}
+
 fn bench_beam_batch(c: &mut Criterion) {
     use num_complex::Complex;
 
@@ -103,8 +211,12 @@ criterion_group!(
     benches,
     bench_creation,
     bench_transforming,
+    bench_transforming1d_complex,
     bench_transforming2d,
+    bench_transforming2d_complex_axis1,
     bench_transforming3d,
+    bench_transforming3d_middle_axis,
+    bench_roundtrip_f64,
     bench_beam_batch
 );
 criterion_main!(benches);
