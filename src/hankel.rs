@@ -110,6 +110,56 @@ pub trait HankelScalar: Clone + Zero + Send + Sync + std::ops::MulAssign<f64> {
     }
 }
 
+#[inline]
+fn mat_mul_overwrite(
+    alpha: f64,
+    a: &ArrayRef2<f64>,
+    b: &ArrayRef2<f64>,
+    c: &mut ArrayRef2<f64>,
+) {
+    #[cfg(feature = "blas")]
+    {
+        general_mat_mul(alpha, a, b, 0.0, c);
+    }
+
+    #[cfg(not(feature = "blas"))]
+    {
+        // `matrixmultiply` is single-threaded; chunk across Rayon threads once the GEMM is
+        // large enough to amortize scheduling overhead. Split whichever outer dimension
+        // (`m` vs `n`) is larger so the bigger operand (`a` vs `b`) is partitioned across
+        // threads rather than redundantly packed on every thread.
+        const PAR_GEMM_MIN_OPS: usize = 500_000;
+        const MIN_CHUNK: usize = 16;
+        let (m, k) = a.dim();
+        let (_, n) = b.dim();
+        let n_threads = rayon::current_num_threads().max(1);
+
+        if n_threads > 1 && m.saturating_mul(k).saturating_mul(n) >= PAR_GEMM_MIN_OPS {
+            if m >= n && m > MIN_CHUNK {
+                let chunk = m.div_ceil(n_threads).max(MIN_CHUNK);
+                a.axis_chunks_iter(Axis(0), chunk)
+                    .into_par_iter()
+                    .zip(c.axis_chunks_iter_mut(Axis(0), chunk))
+                    .for_each(|(a_chunk, mut c_chunk)| {
+                        general_mat_mul(alpha, &a_chunk, b, 0.0, &mut c_chunk);
+                    });
+                return;
+            } else if n > MIN_CHUNK {
+                let chunk = n.div_ceil(n_threads).max(MIN_CHUNK);
+                b.axis_chunks_iter(Axis(1), chunk)
+                    .into_par_iter()
+                    .zip(c.axis_chunks_iter_mut(Axis(1), chunk))
+                    .for_each(|(b_chunk, mut c_chunk)| {
+                        general_mat_mul(alpha, a, &b_chunk, 0.0, &mut c_chunk);
+                    });
+                return;
+            }
+        }
+
+        general_mat_mul(alpha, a, b, 0.0, c);
+    }
+}
+
 /// Implementation of [`HankelScalar`] for real, 64-bit floating point numbers (`f64`).
 /// This allows `HankelTransform` methods to be called directly on purely real arrays.
 impl HankelScalar for f64 {
@@ -155,8 +205,8 @@ impl HankelScalar for f64 {
         out: &mut ArrayRef2<Self>,
     ) {
         match axis {
-            Axis(0) => general_mat_mul(scaling, matrix, input, 0.0, out),
-            Axis(1) => general_mat_mul(scaling, input, &matrix.t(), 0.0, out),
+            Axis(0) => mat_mul_overwrite(scaling, matrix, input, out),
+            Axis(1) => mat_mul_overwrite(scaling, input, &matrix.t(), out),
             _ => panic!("Axis {axis:?} is out of bounds for 2D transform"),
         }
     }
@@ -178,13 +228,14 @@ impl HankelScalar for Complex<f64> {
         scaling: f64,
         out: &mut ArrayRef1<Self>,
     ) {
-        Self::transform_2d_into(
-            matrix,
-            &vector.view().insert_axis(Axis(1)),
-            Axis(0),
-            scaling,
-            &mut out.view_mut().insert_axis(Axis(1)),
-        );
+        // Unpack into L1-resident contiguous f64 vectors so both BLAS (cblas_dgemv) and
+        // non-BLAS paths use stride-1 SIMD kernels rather than stride-2 or skinny (N, 2) GEMM.
+        let re_out = matrix.dot(&vector.mapv(|c| c.re));
+        let im_out = matrix.dot(&vector.mapv(|c| c.im));
+        ndarray::Zip::from(&re_out)
+            .and(&im_out)
+            .and(out)
+            .for_each(|&re, &im, o| *o = Complex::new(re * scaling, im * scaling));
     }
 
     fn spline<D>(
@@ -231,7 +282,7 @@ impl HankelScalar for Complex<f64> {
                         ArrayViewMut2::from_shape((n, 2 * k), bytemuck::cast_slice_mut(out_slice))
                             .unwrap();
 
-                    general_mat_mul(scaling, matrix, &in_2d, 0.0, &mut out_2d);
+                    mat_mul_overwrite(scaling, matrix, &in_2d, &mut out_2d);
                     return;
                 }
                 Axis(1) => {
@@ -258,8 +309,8 @@ impl HankelScalar for Complex<f64> {
 
                         let matrix_t = matrix.t();
                         rayon::join(
-                            || general_mat_mul(scaling, &in_re, &matrix_t, 0.0, &mut out_re),
-                            || general_mat_mul(scaling, &in_im, &matrix_t, 0.0, &mut out_im),
+                            || mat_mul_overwrite(scaling, &in_re, &matrix_t, &mut out_re),
+                            || mat_mul_overwrite(scaling, &in_im, &matrix_t, &mut out_im),
                         );
                         return;
                     }
@@ -1226,14 +1277,25 @@ impl HankelTransform {
                 let new_shape = (outer, n, inner);
                 let f_3d = ArrayView3::from_shape(new_shape, f_slice).unwrap();
                 let mut out_3d = ArrayViewMut3::from_shape(new_shape, out_slice).unwrap();
-                for i in 0..outer {
-                    T::transform_2d_into(
-                        matrix,
-                        &f_3d.slice(s![i, .., ..]),
-                        Axis(0),
-                        scaling,
-                        &mut out_3d.slice_mut(s![i, .., ..]),
-                    );
+                #[cfg(not(feature = "blas"))]
+                {
+                    Zip::from(f_3d.outer_iter())
+                        .and(out_3d.outer_iter_mut())
+                        .par_for_each(|f_2d, mut out_2d| {
+                            T::transform_2d_into(matrix, &f_2d, Axis(0), scaling, &mut out_2d);
+                        });
+                }
+                #[cfg(feature = "blas")]
+                {
+                    for i in 0..outer {
+                        T::transform_2d_into(
+                            matrix,
+                            &f_3d.slice(s![i, .., ..]),
+                            Axis(0),
+                            scaling,
+                            &mut out_3d.slice_mut(s![i, .., ..]),
+                        );
+                    }
                 }
             }
             return;
