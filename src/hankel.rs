@@ -113,50 +113,50 @@ pub trait HankelScalar: Clone + Zero + Send + Sync + std::ops::MulAssign<f64> {
 #[inline]
 fn mat_mul_overwrite(
     alpha: f64,
-    a: &ArrayRef2<f64>,
-    b: &ArrayRef2<f64>,
-    c: &mut ArrayRef2<f64>,
+    lhs: &ArrayRef2<f64>,
+    rhs: &ArrayRef2<f64>,
+    out: &mut ArrayRef2<f64>,
 ) {
     #[cfg(feature = "blas")]
     {
-        general_mat_mul(alpha, a, b, 0.0, c);
+        general_mat_mul(alpha, lhs, rhs, 0.0, out);
     }
 
     #[cfg(not(feature = "blas"))]
     {
         // `matrixmultiply` is single-threaded; chunk across Rayon threads once the GEMM is
         // large enough to amortize scheduling overhead. Split whichever outer dimension
-        // (`m` vs `n`) is larger so the bigger operand (`a` vs `b`) is partitioned across
+        // (`m` vs `n`) is larger so the bigger operand (`lhs` vs `rhs`) is partitioned across
         // threads rather than redundantly packed on every thread.
         const PAR_GEMM_MIN_OPS: usize = 500_000;
         const MIN_CHUNK: usize = 16;
-        let (m, k) = a.dim();
-        let (_, n) = b.dim();
+        let (m, k) = lhs.dim();
+        let (_, n) = rhs.dim();
         let n_threads = rayon::current_num_threads().max(1);
 
         if n_threads > 1 && m.saturating_mul(k).saturating_mul(n) >= PAR_GEMM_MIN_OPS {
             if m >= n && m > MIN_CHUNK {
                 let chunk = m.div_ceil(n_threads).max(MIN_CHUNK);
-                a.axis_chunks_iter(Axis(0), chunk)
+                lhs.axis_chunks_iter(Axis(0), chunk)
                     .into_par_iter()
-                    .zip(c.axis_chunks_iter_mut(Axis(0), chunk))
-                    .for_each(|(a_chunk, mut c_chunk)| {
-                        general_mat_mul(alpha, &a_chunk, b, 0.0, &mut c_chunk);
+                    .zip(out.axis_chunks_iter_mut(Axis(0), chunk))
+                    .for_each(|(lhs_chunk, mut out_chunk)| {
+                        general_mat_mul(alpha, &lhs_chunk, rhs, 0.0, &mut out_chunk);
                     });
                 return;
             } else if n > MIN_CHUNK {
                 let chunk = n.div_ceil(n_threads).max(MIN_CHUNK);
-                b.axis_chunks_iter(Axis(1), chunk)
+                rhs.axis_chunks_iter(Axis(1), chunk)
                     .into_par_iter()
-                    .zip(c.axis_chunks_iter_mut(Axis(1), chunk))
-                    .for_each(|(b_chunk, mut c_chunk)| {
-                        general_mat_mul(alpha, a, &b_chunk, 0.0, &mut c_chunk);
+                    .zip(out.axis_chunks_iter_mut(Axis(1), chunk))
+                    .for_each(|(rhs_chunk, mut out_chunk)| {
+                        general_mat_mul(alpha, lhs, &rhs_chunk, 0.0, &mut out_chunk);
                     });
                 return;
             }
         }
 
-        general_mat_mul(alpha, a, b, 0.0, c);
+        general_mat_mul(alpha, lhs, rhs, 0.0, out);
     }
 }
 
@@ -341,6 +341,119 @@ impl HankelScalar for Complex<f64> {
             .and(out)
             .for_each(|&re, &im, out| *out = Complex::new(re * scaling, im * scaling));
     }
+}
+
+/// Validates dimensions and dispatches an N-D QDHT / IQDHT transform across 1D, 2D,
+/// contiguous N-D compaction, or parallel lane-iteration paths.
+pub(crate) fn execute_transform_into<T: HankelScalar, D: Dimension>(
+    f: &ArrayRef<T, D>,
+    axis: Axis,
+    n_points: usize,
+    matrix: &ArrayRef2<f64>,
+    scaling: f64,
+    out: &mut ArrayRef<T, D>,
+) {
+    assert_eq!(
+        f.len_of(axis),
+        n_points,
+        "Input array length along axis {:?} ({}) does not match transformer n_points ({})",
+        axis,
+        f.len_of(axis),
+        n_points
+    );
+    assert_eq!(
+        out.raw_dim(),
+        f.raw_dim(),
+        "output 'out' array ({:?}) must have the same size as the input 'f' array ({:?})",
+        out.raw_dim(),
+        f.raw_dim(),
+    );
+    if f.is_empty() {
+        return;
+    }
+
+    // 1D fast path: sequential execution without Rayon overhead
+    if let Ok(f1d) = f.view().into_dimensionality::<Ix1>() {
+        let mut out1d = out.view_mut().into_dimensionality::<Ix1>().unwrap();
+        T::dot_real_matrix_into(matrix, &f1d, scaling, &mut out1d);
+        return;
+    }
+
+    // 2D fast path: dense matrix-matrix multiplication (GEMM)
+    if let Ok(f2d) = f.view().into_dimensionality::<Ix2>() {
+        let mut out2d = out.view_mut().into_dimensionality::<Ix2>().unwrap();
+        T::transform_2d_into(matrix, &f2d, axis, scaling, &mut out2d);
+        return;
+    }
+
+    transform_by_2d_compaction_into(f, axis, matrix, scaling, out);
+}
+
+fn transform_by_2d_compaction_into<T: HankelScalar, D: Dimension>(
+    f: &ArrayRef<T, D>,
+    axis: Axis,
+    matrix: &ArrayRef2<f64>,
+    scaling: f64,
+    out: &mut ArrayRef<T, D>,
+) {
+    // Fast path for C-contiguous arrays
+    if let (Some(f_slice), Some(out_slice)) = (f.as_slice(), out.as_slice_mut()) {
+        let shape = f.shape();
+        let ax = axis.index();
+        let outer: usize = shape[..ax].iter().product(); // 1 if first axis, M if last axis, A if middle
+        let n = shape[ax];
+        let inner: usize = shape[ax + 1..].iter().product(); // K if first axis, 1 if last axis, B if middle
+        if outer == 1 {
+            let new_shape = (n, inner);
+            let f_2d = ArrayView2::from_shape(new_shape, f_slice).unwrap();
+            let mut out_2d = ArrayViewMut2::from_shape(new_shape, out_slice).unwrap();
+
+            T::transform_2d_into(matrix, &f_2d, Axis(0), scaling, &mut out_2d);
+        } else if inner == 1 {
+            let new_shape = (outer, n);
+            let f_2d = ArrayView2::from_shape(new_shape, f_slice).unwrap();
+            let mut out_2d = ArrayViewMut2::from_shape(new_shape, out_slice).unwrap();
+            T::transform_2d_into(matrix, &f_2d, Axis(1), scaling, &mut out_2d);
+        } else {
+            let new_shape = (outer, n, inner);
+            let f_3d = ArrayView3::from_shape(new_shape, f_slice).unwrap();
+            let mut out_3d = ArrayViewMut3::from_shape(new_shape, out_slice).unwrap();
+            #[cfg(not(feature = "blas"))]
+            {
+                Zip::from(f_3d.outer_iter())
+                    .and(out_3d.outer_iter_mut())
+                    .par_for_each(|f_2d, mut out_2d| {
+                        T::transform_2d_into(matrix, &f_2d, Axis(0), scaling, &mut out_2d);
+                    });
+            }
+            #[cfg(feature = "blas")]
+            {
+                for (f_2d, mut out_2d) in f_3d.outer_iter().zip(out_3d.outer_iter_mut()) {
+                    T::transform_2d_into(matrix, &f_2d, Axis(0), scaling, &mut out_2d);
+                }
+            }
+        }
+        return;
+    }
+
+    // Fallback for non-contiguous 3D/N-D views: Rayon lane iteration
+    transform_by_lines_into(f, axis, matrix, scaling, out);
+}
+
+fn transform_by_lines_into<T: HankelScalar, D: Dimension>(
+    f: &ArrayRef<T, D>,
+    axis: Axis,
+    matrix: &ArrayRef2<f64>,
+    scaling: f64,
+    out: &mut ArrayRef<T, D>,
+) {
+    out.lanes_mut(axis)
+        .into_iter()
+        .zip(f.lanes(axis))
+        .par_bridge()
+        .for_each(|(mut out_line, fr_line)| {
+            T::dot_real_matrix_into(matrix, &fr_line, scaling, &mut out_line);
+        });
 }
 
 /// The main struct for performing Hankel Transforms
@@ -1226,7 +1339,7 @@ impl HankelTransform {
         axis: Axis,
         out: &mut ArrayRef<T, D>,
     ) {
-        self.transform_array_into(fr, axis, 1.0, out);
+        execute_transform_into(fr, axis, self.n_points, &self.m_qdht, 1.0, out);
     }
 
     /// IQDHT: Inverse Quasi Discrete Hankel Transform
@@ -1289,123 +1402,7 @@ impl HankelTransform {
         axis: Axis,
         out: &mut ArrayRef<T, D>,
     ) {
-        self.transform_array_into(fv, axis, self.iqdht_scale, out);
-    }
-
-    fn transform_array_into<T: HankelScalar, D: Dimension>(
-        &self,
-        f: &ArrayRef<T, D>,
-        axis: Axis,
-        scaling: f64,
-        out: &mut ArrayRef<T, D>,
-    ) {
-        assert_eq!(
-            f.len_of(axis),
-            self.n_points,
-            "Input array length along axis {:?} ({}) does not match transformer n_points ({})",
-            axis,
-            f.len_of(axis),
-            self.n_points
-        );
-        assert_eq!(
-            out.raw_dim(),
-            f.raw_dim(),
-            "output 'out' array ({:?}) must have the same size as the input 'f' array ({:?})",
-            out.raw_dim(),
-            f.raw_dim(),
-        );
-        if f.is_empty() {
-            return;
-        }
-
-        let matrix = &self.m_qdht;
-        // 1D fast path: sequential execution without Rayon overhead
-        if let Ok(f1d) = f.view().into_dimensionality::<Ix1>() {
-            let mut out1d = out.view_mut().into_dimensionality::<Ix1>().unwrap();
-            T::dot_real_matrix_into(matrix, &f1d, scaling, &mut out1d);
-            return;
-        }
-
-        // 2D fast path: dense matrix-matrix multiplication (GEMM)
-        if let Ok(f2d) = f.view().into_dimensionality::<Ix2>() {
-            let mut out2d = out.view_mut().into_dimensionality::<Ix2>().unwrap();
-            T::transform_2d_into(matrix, &f2d, axis, scaling, &mut out2d);
-            return;
-        }
-
-        Self::transform_by_2d_compaction_into(f, axis, matrix, scaling, out);
-    }
-
-    fn transform_by_2d_compaction_into<T: HankelScalar, D: Dimension>(
-        f: &ArrayRef<T, D>,
-        axis: Axis,
-        matrix: &ArrayRef2<f64>,
-        scaling: f64,
-        out: &mut ArrayRef<T, D>,
-    ) {
-        // Fast path for contiguous arrays
-        if let (Some(f_slice), Some(out_slice)) = (f.as_slice(), out.as_slice_mut()) {
-            let shape = f.shape();
-            let ax = axis.index();
-            let outer: usize = shape[..ax].iter().product(); // 1 if first axis, M if last axis, A if middle
-            let n = shape[ax];
-            let inner: usize = shape[ax + 1..].iter().product(); // K if first axis, 1 if last axis, B if middle
-            if outer == 1 {
-                let new_shape = (n, inner);
-                let f_2d = ArrayView2::from_shape(new_shape, f_slice).unwrap();
-                let mut out_2d = ArrayViewMut2::from_shape(new_shape, out_slice).unwrap();
-
-                T::transform_2d_into(matrix, &f_2d, Axis(0), scaling, &mut out_2d);
-            } else if inner == 1 {
-                let new_shape = (outer, n);
-                let f_2d = ArrayView2::from_shape(new_shape, f_slice).unwrap();
-                let mut out_2d = ArrayViewMut2::from_shape(new_shape, out_slice).unwrap();
-                T::transform_2d_into(matrix, &f_2d, Axis(1), scaling, &mut out_2d);
-            } else {
-                let new_shape = (outer, n, inner);
-                let f_3d = ArrayView3::from_shape(new_shape, f_slice).unwrap();
-                let mut out_3d = ArrayViewMut3::from_shape(new_shape, out_slice).unwrap();
-                #[cfg(not(feature = "blas"))]
-                {
-                    Zip::from(f_3d.outer_iter())
-                        .and(out_3d.outer_iter_mut())
-                        .par_for_each(|f_2d, mut out_2d| {
-                            T::transform_2d_into(matrix, &f_2d, Axis(0), scaling, &mut out_2d);
-                        });
-                }
-                #[cfg(feature = "blas")]
-                {
-                    for i in 0..outer {
-                        T::transform_2d_into(
-                            matrix,
-                            &f_3d.slice(s![i, .., ..]),
-                            Axis(0),
-                            scaling,
-                            &mut out_3d.slice_mut(s![i, .., ..]),
-                        );
-                    }
-                }
-            }
-            return;
-        }
-        // Fallback for 3D/N-D: Rayon lane iteration
-        Self::transform_by_lines_into(f, axis, matrix, scaling, out);
-    }
-
-    fn transform_by_lines_into<T: HankelScalar, D: Dimension>(
-        f: &ArrayRef<T, D>,
-        axis: Axis,
-        matrix: &ArrayRef2<f64>,
-        scaling: f64,
-        out: &mut ArrayRef<T, D>,
-    ) {
-        out.lanes_mut(axis)
-            .into_iter()
-            .zip(f.lanes(axis))
-            .par_bridge()
-            .for_each(|(mut out_line, fr_line)| {
-                T::dot_real_matrix_into(matrix, &fr_line, scaling, &mut out_line);
-            });
+        execute_transform_into(fv, axis, self.n_points, &self.m_qdht, self.iqdht_scale, out);
     }
 
     /// Returns a view of the base transform matrix `T`.
