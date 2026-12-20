@@ -492,6 +492,155 @@ impl RelativeEq for HankelTransform {
     }
 }
 
+/// How the radial/frequency extent of a [`HankelTransform`] is specified at construction.
+#[derive(Clone, Copy)]
+pub(crate) enum GridSpec<'a> {
+    MaxRadius { max_radius: f64, n_points: usize },
+    RadialGrid(&'a Array1<f64>),
+    KGrid(&'a Array1<f64>),
+}
+
+impl GridSpec<'_> {
+    fn n_points(&self) -> usize {
+        match self {
+            Self::MaxRadius { n_points, .. } => *n_points,
+            Self::RadialGrid(grid) | Self::KGrid(grid) => grid.len(),
+        }
+    }
+}
+
+/// Precomputed coordinate vectors and dense matrices for a QDHT / IQDHT grid.
+pub(crate) struct QdhtGridAndMatrices {
+    pub(crate) n_points: usize,
+    pub(crate) max_radius: f64,
+    pub(crate) max_v: f64,
+    pub(crate) max_kr: f64,
+    pub(crate) r: Array1<f64>,
+    pub(crate) kr: Array1<f64>,
+    pub(crate) v: Array1<f64>,
+    pub(crate) t: Array2<f64>,
+    pub(crate) m_qdht: Array2<f64>,
+    pub(crate) iqdht_scale: f64,
+    pub(crate) jv: Array1<f64>,
+    pub(crate) jr: Array1<f64>,
+}
+
+/// Computes the Bessel roots, sampling grids, and pre-scaled QDHT / IQDHT transform matrices.
+pub(crate) fn build_qdht_grid_and_matrices(
+    order: i32,
+    grid_spec: &GridSpec<'_>,
+    transform_type: TransformType,
+) -> Result<QdhtGridAndMatrices, HankelError> {
+    let n_points = grid_spec.n_points();
+    if n_points == 0 {
+        return Err(HankelError::EmptyGrid);
+    }
+
+    let zero_fun: fn(i32, usize) -> Array1<f64> = match transform_type {
+        TransformType::Polar => |ord: i32, n| {
+            Array1::from_vec(bessel_zeros(BesselFunType::J, ord, n, 1e-6))
+        },
+        TransformType::Spherical => {
+            if order < 0 {
+                return Err(HankelError::InvalidOrder);
+            }
+            #[allow(clippy::cast_sign_loss)]
+            |ord: i32, n: usize| spherical_jn_zeros(ord as u32, n)
+        }
+    };
+
+    // N + 1 roots must be calculated before max_radius can be derived from a k_grid
+    let alpha = zero_fun(order, n_points + 1);
+    let alpha_n1 = alpha[n_points];
+    let alpha = alpha.slice(s![0..n_points]).to_owned();
+
+    let max_radius = match grid_spec {
+        GridSpec::MaxRadius { max_radius, .. } => *max_radius,
+        GridSpec::RadialGrid(rg) => *rg.max().map_err(|_| HankelError::EmptyGrid)?,
+        GridSpec::KGrid(kg) => {
+            let v_max = kg.max().map_err(|_| HankelError::EmptyGrid)? / (2.0 * PI);
+            alpha_n1 / (2.0 * PI * v_max)
+        }
+    };
+    if max_radius <= 0.0 || max_radius.is_nan() {
+        return Err(HankelError::InvalidRadius);
+    }
+
+    // Calculate coordinate vectors
+    let r = alpha.clone() * max_radius / alpha_n1;
+    let v = alpha.clone() / (2.0 * PI * max_radius);
+    let kr = 2.0 * PI * v.clone();
+    let max_v = alpha_n1 / (2.0 * PI * max_radius);
+    let max_kr = 2.0 * PI * max_v;
+    let s = alpha_n1;
+
+    let (jp1, jr, jv): (Array1<_>, Array1<_>, Array1<_>) = match transform_type {
+        TransformType::Polar => {
+            let jp1 = alpha.map(|a| bessel_j_real(order + 1, *a).abs());
+            (jp1.clone(), jp1.clone() / max_radius, jp1 / max_v)
+        }
+        TransformType::Spherical => {
+            let jp1 = alpha.map(|a| spherical_jn(f64::from(order + 1), *a).abs());
+            (
+                jp1.clone(),
+                jp1.clone() / max_radius,
+                jp1 * (max_radius.powi(2) * (PI / (2.0 * s.powi(3))).sqrt()),
+            )
+        }
+    };
+
+    let mut t = Array2::<f64>::zeros((n_points, n_points));
+    Zip::indexed(&mut t).par_for_each(|(i, j), t_val| {
+        // Only evaluate the expensive Bessel function for the upper triangle and diagonal
+        if i <= j {
+            let a_i = alpha[i];
+            let a_j = alpha[j];
+            let jp1_i = jp1[i];
+            let jp1_j = jp1[j];
+
+            let jp_val = match transform_type {
+                TransformType::Polar => bessel_j_real(order, (a_i * a_j) / s),
+                TransformType::Spherical => {
+                    spherical_jn(f64::from(order), (a_i * a_j) / s) * (PI / (2.0 * s)).sqrt()
+                }
+            };
+            // Write directly into the final T matrix
+            *t_val = 2.0 * jp_val / (jp1_i * jp1_j * s);
+        }
+    });
+    // Mirror to the lower triangle sequentially
+    // Memory copying is instantaneous compared to evaluating the Bessel library
+    for i in 0..n_points {
+        for j in 0..i {
+            t[[i, j]] = t[[j, i]];
+        }
+    }
+
+    let iqdht_scale = (jr[0] / jv[0]).powi(2);
+
+    let mut m_qdht = Array2::<f64>::zeros((n_points, n_points));
+    Zip::indexed(&mut m_qdht)
+        .and(&t)
+        .par_for_each(|(i, j), mq, &t_val| {
+            *mq = t_val * (jv[i] / jr[j]);
+        });
+
+    Ok(QdhtGridAndMatrices {
+        n_points,
+        max_radius,
+        max_v,
+        max_kr,
+        r,
+        kr,
+        v,
+        t,
+        m_qdht,
+        iqdht_scale,
+        jv,
+        jr,
+    })
+}
+
 impl HankelTransform {
     /// Create a new `HankelTransform` by explicitly specifying the maximum radius and number of points.
     ///
@@ -504,10 +653,12 @@ impl HankelTransform {
     /// Returns [`HankelError::EmptyGrid`] if `n_points` is zero.
     /// Returns [`HankelError::InvalidRadius`] if `max_radius` is non-positive or NaN.
     pub fn new(order: i32, max_radius: f64, n_points: usize) -> Result<Self, HankelError> {
-        Self::build(
+        Self::from_grid_spec(
             order,
-            n_points,
-            Some(max_radius),
+            GridSpec::MaxRadius {
+                max_radius,
+                n_points,
+            },
             None,
             None,
             TransformType::Polar,
@@ -527,14 +678,18 @@ impl HankelTransform {
     /// Returns [`HankelError::EmptyGrid`] if `radial_grid` is empty.
     /// Returns [`HankelError::InvalidRadius`] if the maximum value in `radial_grid` is non-positive or NaN.
     pub fn new_from_r_grid(order: i32, radial_grid: Array1<f64>) -> Result<Self, HankelError> {
-        Self::build(
+        let kernel = build_qdht_grid_and_matrices(
             order,
-            radial_grid.len(),
-            None,
+            &GridSpec::RadialGrid(&radial_grid),
+            TransformType::Polar,
+        )?;
+        Ok(Self::from_kernel(
+            order,
+            kernel,
             Some(radial_grid),
             None,
             TransformType::Polar,
-        )
+        ))
     }
 
     /// Create a new `HankelTransform` from an existing `k`-space grid.
@@ -550,14 +705,15 @@ impl HankelTransform {
     /// Returns [`HankelError::EmptyGrid`] if `k_grid` is empty.
     /// Returns [`HankelError::InvalidRadius`] if the maximum value in `k_grid` produces a non-positive or NaN maximum radius.
     pub fn new_from_k_grid(order: i32, k_grid: Array1<f64>) -> Result<Self, HankelError> {
-        Self::build(
+        let kernel =
+            build_qdht_grid_and_matrices(order, &GridSpec::KGrid(&k_grid), TransformType::Polar)?;
+        Ok(Self::from_kernel(
             order,
-            k_grid.len(),
-            None,
+            kernel,
             None,
             Some(k_grid),
             TransformType::Polar,
-        )
+        ))
     }
 
     /// Create a new spherical `HankelTransform` by explicitly specifying the maximum radius and number of points.
@@ -580,10 +736,12 @@ impl HankelTransform {
         max_radius: f64,
         n_points: usize,
     ) -> Result<Self, HankelError> {
-        Self::build(
+        Self::from_grid_spec(
             order,
-            n_points,
-            Some(max_radius),
+            GridSpec::MaxRadius {
+                max_radius,
+                n_points,
+            },
             None,
             None,
             TransformType::Spherical,
@@ -611,14 +769,18 @@ impl HankelTransform {
         order: i32,
         radial_grid: Array1<f64>,
     ) -> Result<Self, HankelError> {
-        Self::build(
+        let kernel = build_qdht_grid_and_matrices(
             order,
-            radial_grid.len(),
-            None,
+            &GridSpec::RadialGrid(&radial_grid),
+            TransformType::Spherical,
+        )?;
+        Ok(Self::from_kernel(
+            order,
+            kernel,
             Some(radial_grid),
             None,
             TransformType::Spherical,
-        )
+        ))
     }
 
     /// Create a new spherical `HankelTransform` from an existing `k`-space grid.
@@ -639,136 +801,62 @@ impl HankelTransform {
     /// The [online `hankrs` book](https://etfrogers.github.io/hankrs/spherical_known_transforms.html)
     /// gives details of and demonstrates verified transform pairs (Gaussian and top-hat) for the spherical QDHT.
     pub fn new_spherical_from_k_grid(order: i32, k_grid: Array1<f64>) -> Result<Self, HankelError> {
-        Self::build(
+        let kernel = build_qdht_grid_and_matrices(
             order,
-            k_grid.len(),
-            None,
+            &GridSpec::KGrid(&k_grid),
+            TransformType::Spherical,
+        )?;
+        Ok(Self::from_kernel(
+            order,
+            kernel,
             None,
             Some(k_grid),
             TransformType::Spherical,
-        )
+        ))
     }
 
-    fn build(
+    fn from_grid_spec(
         order: i32,
-        n_points: usize,
-        max_radius: Option<f64>,
+        grid_spec: GridSpec<'_>,
         original_radial_grid: Option<Array1<f64>>,
         original_k_grid: Option<Array1<f64>>,
         transform_type: TransformType,
     ) -> Result<Self, HankelError> {
-        if n_points == 0 {
-            return Err(HankelError::EmptyGrid);
-        }
-        let zero_fun: fn(i32, usize) -> Array1<f64> = match transform_type {
-            TransformType::Polar => |order: i32, n_points| {
-                Array1::from_vec(bessel_zeros(BesselFunType::J, order, n_points, 1e-6))
-            },
-            TransformType::Spherical => {
-                if order < 0 {
-                    return Err(HankelError::InvalidOrder);
-                }
-                #[allow(clippy::cast_sign_loss)]
-                |order: i32, n_points: usize| spherical_jn_zeros(order as u32, n_points)
-            }
-        };
-        // Calculate N+1 roots must be calculated before max_radius can be derived from k_grid
-        let alpha = zero_fun(order, n_points + 1);
-
-        let alpha_n1 = alpha[n_points];
-        let alpha = alpha.slice(s![0..n_points]).to_owned();
-
-        let max_radius = match (max_radius, &original_radial_grid, &original_k_grid) {
-            (Some(mr), None, None) => mr,
-            (None, Some(rg), None) => *rg.max().map_err(|_| HankelError::EmptyGrid)?,
-            (None, None, Some(kg)) => {
-                let v_max = kg.max().map_err(|_| HankelError::EmptyGrid)? / (2.0 * PI);
-                alpha_n1 / (2.0 * PI * v_max)
-            }
-            _ => unreachable!(
-                "Invariant violated: exactly one of max_radius, original_radial_grid, or original_k_grid must be supplied"
-            ),
-        };
-        if max_radius <= 0.0 || max_radius.is_nan() {
-            return Err(HankelError::InvalidRadius);
-        }
-        // Calculate co-ordinate vectors
-        let r = alpha.clone() * max_radius / alpha_n1;
-        let v = alpha.clone() / (2.0 * PI * max_radius);
-        let kr = 2.0 * PI * v.clone();
-        let max_v = alpha_n1 / (2.0 * PI * max_radius);
-        let max_kr = 2.0 * PI * max_v;
-        let s = alpha_n1;
-
-        let (jp1, jr, jv): (Array1<_>, Array1<_>, Array1<_>) = match transform_type {
-            TransformType::Polar => {
-                let jp1 = alpha.map(|a| bessel_j_real(order + 1, *a).abs());
-                (jp1.clone(), jp1.clone() / max_radius, jp1 / max_v)
-            }
-            TransformType::Spherical => {
-                let jp1 = alpha.map(|a| spherical_jn(f64::from(order + 1), *a).abs());
-                (
-                    jp1.clone(),
-                    jp1.clone() / max_radius,
-                    jp1 * (max_radius.powi(2) * (PI / (2.0 * s.powi(3))).sqrt()),
-                )
-            }
-        };
-
-        let mut t = Array2::<f64>::zeros((n_points, n_points));
-        Zip::indexed(&mut t).par_for_each(|(i, j), t_val| {
-            // Only evaluate the expensive Bessel function for the upper triangle and diagonal
-            if i <= j {
-                let a_i = alpha[i];
-                let a_j = alpha[j];
-                let jp1_i = jp1[i];
-                let jp1_j = jp1[j];
-
-                let jp_val = match transform_type {
-                    TransformType::Polar => bessel_j_real(order, (a_i * a_j) / s),
-                    TransformType::Spherical => {
-                        spherical_jn(f64::from(order), (a_i * a_j) / s) * (PI / (2.0 * s)).sqrt()
-                    }
-                };
-                // Write directly into the final T matrix
-                *t_val = 2.0 * jp_val / (jp1_i * jp1_j * s);
-            }
-        });
-        // MIRROR to the lower triangle sequentially
-        // Memory copying is instantaneous compared to evaluating the AMOS library
-        for i in 0..n_points {
-            for j in 0..i {
-                t[[i, j]] = t[[j, i]];
-            }
-        }
-
-        let iqdht_scale = (jr[0] / jv[0]).powi(2);
-
-        let mut m_qdht = Array2::<f64>::zeros((n_points, n_points));
-        Zip::indexed(&mut m_qdht)
-            .and(&t)
-            .par_for_each(|(i, j), mq, &t_val| {
-                *mq = t_val * (jv[i] / jr[j]);
-            });
-
-        Ok(Self {
+        let kernel = build_qdht_grid_and_matrices(order, &grid_spec, transform_type)?;
+        Ok(Self::from_kernel(
             order,
-            n_points,
-            max_radius,
-            max_v,
-            max_kr,
+            kernel,
             original_radial_grid,
             original_k_grid,
-            r,
-            kr,
-            v,
-            t,
-            m_qdht,
-            iqdht_scale,
-            jv,
-            jr,
             transform_type,
-        })
+        ))
+    }
+
+    fn from_kernel(
+        order: i32,
+        kernel: QdhtGridAndMatrices,
+        original_radial_grid: Option<Array1<f64>>,
+        original_k_grid: Option<Array1<f64>>,
+        transform_type: TransformType,
+    ) -> Self {
+        Self {
+            order,
+            n_points: kernel.n_points,
+            max_radius: kernel.max_radius,
+            max_v: kernel.max_v,
+            max_kr: kernel.max_kr,
+            original_radial_grid,
+            original_k_grid,
+            r: kernel.r,
+            kr: kernel.kr,
+            v: kernel.v,
+            t: kernel.t,
+            m_qdht: kernel.m_qdht,
+            iqdht_scale: kernel.iqdht_scale,
+            jv: kernel.jv,
+            jr: kernel.jr,
+            transform_type,
+        }
     }
 
     /// Returns the order `p` of the transform.
