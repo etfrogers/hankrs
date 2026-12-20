@@ -1,6 +1,6 @@
 use ndarray::{Array, Array1, ArrayRef, Axis, Dim, DimAdd, Dimension, RemoveAxis};
 
-use crate::hankel::{HankelError, HankelScalar, HankelTransform};
+use crate::{HankelError, HankelScalar, HankelTransform};
 
 /// Perform a quasi-discrete Hankel transform of the function `f` (sampled at points
 /// `r`) and return the transformed function and its sample points in `k`-space.
