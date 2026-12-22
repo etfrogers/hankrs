@@ -91,16 +91,17 @@ pub(crate) fn build_qdht_grid_and_matrices(
 
     let (jv_over_jr_scale, jp1): (f64, Array1<_>) = match transform_type {
         TransformType::Polar => {
-            let jp1 = alpha.map(|a| bessel_j_real(order + 1, *a).abs());
+            let jp1 = alpha.mapv(|a| bessel_j_real(order + 1, a).abs());
             (max_radius / max_v, jp1)
         }
         TransformType::Spherical => {
-            let jp1 = alpha.map(|a| spherical_jn(f64::from(order + 1), *a).abs());
+            let jp1 = alpha.mapv(|a| spherical_jn(f64::from(order + 1), a).abs());
             (max_radius.powi(3) * (PI / (2.0 * s.powi(3))).sqrt(), jp1)
         }
     };
 
     let mut t = Array2::<f64>::zeros((n_points, n_points));
+    let sph_factor = (PI / (2.0 * s)).sqrt();
     Zip::indexed(&mut t).par_for_each(|(i, j), t_val| {
         // Only evaluate the expensive Bessel function for the upper triangle and diagonal
         if i <= j {
@@ -112,7 +113,7 @@ pub(crate) fn build_qdht_grid_and_matrices(
             let jp_val = match transform_type {
                 TransformType::Polar => bessel_j_real(order, (a_i * a_j) / s),
                 TransformType::Spherical => {
-                    spherical_jn(f64::from(order), (a_i * a_j) / s) * (PI / (2.0 * s)).sqrt()
+                    spherical_jn(f64::from(order), (a_i * a_j) / s) * sph_factor
                 }
             };
             // Write directly into the final T matrix
@@ -128,12 +129,13 @@ pub(crate) fn build_qdht_grid_and_matrices(
     }
 
     let iqdht_scale = jv_over_jr_scale.powi(-2);
+    let inv_jp1 = jp1.mapv(f64::recip);
 
     let mut m_qdht = Array2::<f64>::zeros((n_points, n_points));
     Zip::indexed(&mut m_qdht)
         .and(&t)
         .par_for_each(|(i, j), mq, &t_val| {
-            *mq = t_val * (jv_over_jr_scale * (jp1[i] / jp1[j]));
+            *mq = t_val * (jv_over_jr_scale * (jp1[i] * inv_jp1[j]));
         });
 
     Ok(QdhtGridAndMatrices {
