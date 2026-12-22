@@ -50,6 +50,40 @@ fn test_error_interpolation_missing_grid() {
 }
 
 #[test]
+fn test_interpolation_grid_availability() {
+    use hankrs::TransformType;
+    use ndarray::{Array1, Axis};
+
+    let grid = Array1::linspace(0.0, 3.0, 256);
+    let fun = Array1::<f64>::ones(256);
+
+    let transformer = HankelTransform::new(0, 3.0, 256).unwrap();
+    assert_eq!(transformer.transform_type(), TransformType::Polar);
+    assert!(transformer.to_original_r(&fun).is_err());
+    assert!(transformer.to_original_k(&fun).is_err());
+    assert!(transformer.to_original_r_nd(&fun, Axis(0)).is_err());
+    assert!(transformer.to_original_k_nd(&fun, Axis(0)).is_err());
+    assert!(transformer.to_transform_r_nd(&fun, Axis(0)).is_err());
+    assert!(transformer.to_transform_k_nd(&fun, Axis(0)).is_err());
+
+    let transformer = HankelTransform::new_from_r_grid(0, grid.clone()).unwrap();
+    assert!(transformer.to_original_r(&fun).is_ok());
+    assert!(transformer.to_original_k(&fun).is_err());
+    assert!(transformer.to_original_r_nd(&fun, Axis(0)).is_ok());
+    assert!(transformer.to_original_k_nd(&fun, Axis(0)).is_err());
+    assert!(transformer.to_transform_r_nd(&fun, Axis(0)).is_ok());
+    assert!(transformer.to_transform_k_nd(&fun, Axis(0)).is_err());
+
+    let transformer = HankelTransform::new_from_k_grid(0, grid).unwrap();
+    assert!(transformer.to_original_r(&fun).is_err());
+    assert!(transformer.to_original_k(&fun).is_ok());
+    assert!(transformer.to_original_r_nd(&fun, Axis(0)).is_err());
+    assert!(transformer.to_original_k_nd(&fun, Axis(0)).is_ok());
+    assert!(transformer.to_transform_r_nd(&fun, Axis(0)).is_err());
+    assert!(transformer.to_transform_k_nd(&fun, Axis(0)).is_ok());
+}
+
+#[test]
 fn test_error_invalid_order() {
     // Negative order for spherical transform should return InvalidOrder
     let result = HankelTransform::new_spherical(-1, 10.0, 256);

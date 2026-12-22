@@ -39,16 +39,15 @@
 #![warn(clippy::all, clippy::pedantic)]
 #![warn(missing_docs)]
 
-mod hankel;
+mod bessel;
+mod compute;
+mod interp;
+mod transform;
+mod types;
 
 /// Convenience functions for performing one-off Hankel transforms.
 pub mod one_shot;
 
-/// The primary struct used for computing Hankel transforms.
-pub use hankel::{HankelError, HankelScalar, HankelTransform, TransformType};
-
-#[cfg(test)]
-pub(crate) use hankel::{spherical_jn, spherical_jn_zeros};
-
-#[cfg(test)]
-mod tests;
+pub use compute::HankelScalar;
+pub use transform::HankelTransform;
+pub use types::{HankelError, TransformType};
