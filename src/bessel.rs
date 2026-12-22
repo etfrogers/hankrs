@@ -159,7 +159,7 @@ pub(crate) fn build_qdht_grid_and_matrices(
 }
 
 // Adapted from SciPy Cookbook https://scipy-cookbook.readthedocs.io/items/SphericalBesselZeros.html
-pub(crate) fn spherical_jn_zeros(order: u32, n_points: usize) -> Array1<f64> {
+fn spherical_jn_zeros(order: u32, n_points: usize) -> Array1<f64> {
     let order_usize = order as usize;
     let mut zerosj = Array2::<f64>::zeros((order_usize + 1, n_points));
     #[allow(clippy::cast_precision_loss)]
@@ -202,7 +202,7 @@ pub(crate) fn spherical_jn_zeros(order: u32, n_points: usize) -> Array1<f64> {
     zerosj.row(order_usize).to_owned()
 }
 
-pub(crate) fn spherical_jn(order: f64, z: f64) -> f64 {
+fn spherical_jn(order: f64, z: f64) -> f64 {
     (FRAC_PI_2 / z).sqrt() * bessel_j(order + 0.5, z).unwrap()
 }
 
