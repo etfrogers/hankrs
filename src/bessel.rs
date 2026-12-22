@@ -38,8 +38,6 @@ pub(crate) struct QdhtGridAndMatrices {
     pub(crate) t: Array2<f64>,
     pub(crate) m_qdht: Array2<f64>,
     pub(crate) iqdht_scale: f64,
-    pub(crate) jv: Array1<f64>,
-    pub(crate) jr: Array1<f64>,
 }
 
 /// Computes the Bessel roots, sampling grids, and pre-scaled QDHT / IQDHT transform matrices.
@@ -91,18 +89,14 @@ pub(crate) fn build_qdht_grid_and_matrices(
     let max_kr = 2.0 * PI * max_v;
     let s = alpha_n1;
 
-    let (jr, jv, jp1): (Array1<_>, Array1<_>, Array1<_>) = match transform_type {
+    let (jv_over_jr_scale, jp1): (f64, Array1<_>) = match transform_type {
         TransformType::Polar => {
             let jp1 = alpha.map(|a| bessel_j_real(order + 1, *a).abs());
-            (&jp1 / max_radius, &jp1 / max_v, jp1)
+            (max_radius / max_v, jp1)
         }
         TransformType::Spherical => {
             let jp1 = alpha.map(|a| spherical_jn(f64::from(order + 1), *a).abs());
-            (
-                &jp1 / max_radius,
-                &jp1 * (max_radius.powi(2) * (PI / (2.0 * s.powi(3))).sqrt()),
-                jp1,
-            )
+            (max_radius.powi(3) * (PI / (2.0 * s.powi(3))).sqrt(), jp1)
         }
     };
 
@@ -133,13 +127,13 @@ pub(crate) fn build_qdht_grid_and_matrices(
         }
     }
 
-    let iqdht_scale = (jr[0] / jv[0]).powi(2);
+    let iqdht_scale = jv_over_jr_scale.powi(-2);
 
     let mut m_qdht = Array2::<f64>::zeros((n_points, n_points));
     Zip::indexed(&mut m_qdht)
         .and(&t)
         .par_for_each(|(i, j), mq, &t_val| {
-            *mq = t_val * (jv[i] / jr[j]);
+            *mq = t_val * (jv_over_jr_scale * (jp1[i] / jp1[j]));
         });
 
     Ok(QdhtGridAndMatrices {
@@ -153,8 +147,6 @@ pub(crate) fn build_qdht_grid_and_matrices(
         t,
         m_qdht,
         iqdht_scale,
-        jv,
-        jr,
     })
 }
 

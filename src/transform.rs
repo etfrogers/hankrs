@@ -95,10 +95,6 @@ pub struct HankelTransform {
     m_qdht: Array2<f64>,
     /// Scalar factor relating IQDHT to QDHT: `(J_R[k] / J_V[k])^2`
     iqdht_scale: f64,
-    /// Frequency transform vector `J_V = J_{p+1}(\alpha) / v_{max}`
-    jv: Array1<f64>,
-    /// Radius transform vector `J_R = J_{p+1}(\alpha) / r_max`
-    jr: Array1<f64>,
     /// Transform type (polar or spherical) that the object will perform
     transform_type: TransformType,
 }
@@ -154,8 +150,6 @@ impl RelativeEq for HankelTransform {
             && self
                 .iqdht_scale
                 .relative_eq(&other.iqdht_scale, epsilon, max_relative)
-            && self.jr.relative_eq(&other.jr, epsilon, max_relative)
-            && self.jv.relative_eq(&other.jv, epsilon, max_relative)
     }
 }
 
@@ -371,8 +365,6 @@ impl HankelTransform {
             t: kernel.t,
             m_qdht: kernel.m_qdht,
             iqdht_scale: kernel.iqdht_scale,
-            jv: kernel.jv,
-            jr: kernel.jr,
             transform_type,
         }
     }
