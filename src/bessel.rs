@@ -161,17 +161,12 @@ pub(crate) fn build_qdht_grid_and_matrices(
 // Adapted from SciPy Cookbook https://scipy-cookbook.readthedocs.io/items/SphericalBesselZeros.html
 fn spherical_jn_zeros(order: u32, n_points: usize) -> Array1<f64> {
     let order_usize = order as usize;
-    let mut zerosj = Array2::<f64>::zeros((order_usize + 1, n_points));
-    #[allow(clippy::cast_precision_loss)]
-    for (i, v) in zerosj.row_mut(0).iter_mut().enumerate() {
-        *v = (i as f64 + 1.0) * PI;
-    }
-    if order == 0 {
-        return zerosj.row(0).to_owned();
-    }
 
     #[allow(clippy::cast_precision_loss)]
     let mut points = Array1::from_shape_fn(n_points + order_usize, |j| (j as f64 + 1.0) * PI);
+    if order == 0 {
+        return points;
+    }
 
     // Setup the exact same convergence tolerances as SciPy's default brentq
     // SciPy defaults: xtol=2e-12, maxiter=100
@@ -194,12 +189,10 @@ fn spherical_jn_zeros(order: u32, n_points: usize) -> Array1<f64> {
             // overwriting `points[j]` here is perfectly safe and zero-allocation.
             points[j] = root;
         }
-        zerosj
-            .row_mut(i)
-            .slice_mut(s![..n_points])
-            .assign(&points.slice(s![..n_points]));
     }
-    zerosj.row(order_usize).to_owned()
+    let (mut vec, _) = points.into_raw_vec_and_offset();
+    vec.truncate(n_points);
+    Array1::from_vec(vec)
 }
 
 fn spherical_jn(order: f64, z: f64) -> f64 {
