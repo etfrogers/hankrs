@@ -69,7 +69,7 @@ pub(crate) fn build_qdht_grid_and_matrices(
     // N + 1 roots must be calculated before max_radius can be derived from a k_grid
     let alpha = zero_fun(order, n_points + 1);
     let alpha_n1 = alpha[n_points];
-    let alpha = alpha.slice(s![0..n_points]).to_owned();
+    let alpha = alpha.slice(s![0..n_points]);
 
     let max_radius = match grid_spec {
         GridSpec::MaxRadius { max_radius, .. } => *max_radius,
@@ -84,24 +84,24 @@ pub(crate) fn build_qdht_grid_and_matrices(
     }
 
     // Calculate coordinate vectors
-    let r = alpha.clone() * max_radius / alpha_n1;
-    let v = alpha.clone() / (2.0 * PI * max_radius);
-    let kr = 2.0 * PI * v.clone();
+    let r = &alpha * (max_radius / alpha_n1);
+    let v = &alpha / (2.0 * PI * max_radius);
+    let kr = 2.0 * PI * &v;
     let max_v = alpha_n1 / (2.0 * PI * max_radius);
     let max_kr = 2.0 * PI * max_v;
     let s = alpha_n1;
 
-    let (jp1, jr, jv): (Array1<_>, Array1<_>, Array1<_>) = match transform_type {
+    let (jr, jv, jp1): (Array1<_>, Array1<_>, Array1<_>) = match transform_type {
         TransformType::Polar => {
             let jp1 = alpha.map(|a| bessel_j_real(order + 1, *a).abs());
-            (jp1.clone(), jp1.clone() / max_radius, jp1 / max_v)
+            (&jp1 / max_radius, &jp1 / max_v, jp1)
         }
         TransformType::Spherical => {
             let jp1 = alpha.map(|a| spherical_jn(f64::from(order + 1), *a).abs());
             (
-                jp1.clone(),
-                jp1.clone() / max_radius,
-                jp1 * (max_radius.powi(2) * (PI / (2.0 * s.powi(3))).sqrt()),
+                &jp1 / max_radius,
+                &jp1 * (max_radius.powi(2) * (PI / (2.0 * s.powi(3))).sqrt()),
+                jp1,
             )
         }
     };
