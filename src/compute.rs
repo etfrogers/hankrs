@@ -27,7 +27,10 @@ pub trait HankelScalar: Clone + Zero + Send + Sync + std::ops::MulAssign<f64> {
     ///
     /// Prefer [`HankelScalar::dot_real_matrix_into`] to write into a pre-allocated buffer
     /// with fused scaling.
-    #[deprecated]
+    #[deprecated(
+        since = "2.1.0",
+        note = "Use `dot_real_matrix_into` instead; this method will be removed in 3.0.0"
+    )]
     fn dot_real_matrix(matrix: &ArrayRef2<f64>, vector: &ArrayRef1<Self>) -> Array1<Self>;
 
     /// Multiplies a purely real transform matrix with a vector of this scalar type,
@@ -70,7 +73,10 @@ pub trait HankelScalar: Clone + Zero + Send + Sync + std::ops::MulAssign<f64> {
     ///
     /// # Panics
     /// Panics if `axis` is out of bounds for a 2D array (i.e. neither `Axis(0)` nor `Axis(1)`).
-    #[deprecated]
+    #[deprecated(
+        since = "2.1.0",
+        note = "Use `transform_2d_into` instead; this method will be removed in 3.0.0"
+    )]
     fn transform_2d(matrix: &ArrayRef2<f64>, input: &ArrayRef2<Self>, axis: Axis) -> Array2<Self>;
 
     /// Performs a 2D transform along the specified axis (0 or 1) using dense matrix multiplication,
