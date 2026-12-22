@@ -57,10 +57,9 @@ pub fn assert_relative_eq_with_end_points(
         max_relative = max_rel_end
     );
 
-    // NOTE: `s![1..n - 2]` intentionally preserved during refactor; check `s![1..n - 1]` separately.
     assert_arrays_equal(
-        expected.slice(s![1..n - 2]),
-        actual.slice(s![1..n - 2]),
+        expected.slice(s![1..=n - 2]),
+        actual.slice(s![1..=n - 2]),
         eps_body,
         max_rel_body,
     );
