@@ -28,7 +28,8 @@ all-features = true
 [dependencies]
 ndarray = { version = "0.17", features = ["approx", "rayon"] }
 ndarray-stats = "0.7.0"
-num-complex = "0.4.6"
+bytemuck = "1"
+num-complex = {version = "0.4.6", features = [ "bytemuck" ] }
 approx = "0.5.1"
 ndarray-interp = "0.6.0"
 amos-bessel-rs = "1.0.1"
