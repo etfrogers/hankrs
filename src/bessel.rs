@@ -69,15 +69,17 @@ pub(crate) fn build_qdht_grid_and_matrices(
     let alpha_n1 = alpha[n_points];
     let alpha = alpha.slice(s![0..n_points]);
 
+    // n_points has already been checked to be non-zero, so rg.max() and kg.max() will not return Err(EmptyInput)
+    // However, they may return MinMaxError::UndefinedOrder if the grid contains NaN.
     let max_radius = match grid_spec {
         GridSpec::MaxRadius { max_radius, .. } => *max_radius,
-        GridSpec::RadialGrid(rg) => *rg.max().map_err(|_| HankelError::EmptyGrid)?,
+        GridSpec::RadialGrid(rg) => *rg.max().map_err(|_| HankelError::InvalidRadius)?,
         GridSpec::KGrid(kg) => {
-            let v_max = kg.max().map_err(|_| HankelError::EmptyGrid)? / (2.0 * PI);
+            let v_max = kg.max().map_err(|_| HankelError::InvalidRadius)? / (2.0 * PI);
             alpha_n1 / (2.0 * PI * v_max)
         }
     };
-    if max_radius <= 0.0 || max_radius.is_nan() {
+    if max_radius <= 0.0 || !max_radius.is_finite() {
         return Err(HankelError::InvalidRadius);
     }
 
