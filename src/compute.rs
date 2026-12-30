@@ -168,6 +168,18 @@ impl HankelScalar for f64 {
         scaling: f64,
         out: &mut ArrayRef1<Self>,
     ) {
+        // Accelerate's dgemv is ~50% slower for alpha != 1 (measured at N = 256), so with BLAS
+        // run the GEMV unscaled and apply the scale factor as a cheap in-place pass instead.
+        #[cfg(feature = "blas")]
+        {
+            general_mat_vec_mul(1.0, matrix, vector, 0.0, out);
+            // Exact comparison is intentional: this only skips a no-op pass when scaling is 1.
+            #[allow(clippy::float_cmp)]
+            if scaling != 1.0 {
+                out.mapv_inplace(|x| x * scaling);
+            }
+        }
+        #[cfg(not(feature = "blas"))]
         general_mat_vec_mul(scaling, matrix, vector, 0.0, out);
     }
 
