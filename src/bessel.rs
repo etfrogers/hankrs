@@ -10,14 +10,14 @@ use roots::{SimpleConvergency, find_root_brent};
 use crate::types::{HankelError, TransformType};
 
 /// How the radial/frequency extent of a [`crate::HankelTransform`] is specified at construction.
-#[derive(Clone, Copy)]
-pub(crate) enum GridSpec<'a> {
+#[derive(Clone, Debug)]
+pub(crate) enum GridSpec {
     MaxRadius { max_radius: f64, n_points: usize },
-    RadialGrid(&'a Array1<f64>),
-    KGrid(&'a Array1<f64>),
+    RadialGrid(Array1<f64>),
+    KGrid(Array1<f64>),
 }
 
-impl GridSpec<'_> {
+impl GridSpec {
     fn n_points(&self) -> usize {
         match self {
             Self::MaxRadius { n_points, .. } => *n_points,
@@ -43,7 +43,7 @@ pub(crate) struct QdhtGridAndMatrices {
 /// Computes the Bessel roots, sampling grids, and pre-scaled QDHT / IQDHT transform matrices.
 pub(crate) fn build_qdht_grid_and_matrices(
     order: i32,
-    grid_spec: &GridSpec<'_>,
+    grid_spec: &GridSpec,
     transform_type: TransformType,
 ) -> Result<QdhtGridAndMatrices, HankelError> {
     let n_points = grid_spec.n_points();

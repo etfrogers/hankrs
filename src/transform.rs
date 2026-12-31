@@ -171,8 +171,6 @@ impl HankelTransform {
                 max_radius,
                 n_points,
             },
-            None,
-            None,
             TransformType::Polar,
         )
     }
@@ -190,18 +188,11 @@ impl HankelTransform {
     /// Returns [`HankelError::EmptyGrid`] if `radial_grid` is empty.
     /// Returns [`HankelError::InvalidRadius`] if the maximum value in `radial_grid` is non-positive or NaN.
     pub fn new_from_r_grid(order: i32, radial_grid: Array1<f64>) -> Result<Self, HankelError> {
-        let kernel = build_qdht_grid_and_matrices(
+        Self::from_grid_spec(
             order,
-            &GridSpec::RadialGrid(&radial_grid),
+            GridSpec::RadialGrid(radial_grid),
             TransformType::Polar,
-        )?;
-        Ok(Self::from_kernel(
-            order,
-            kernel,
-            Some(radial_grid),
-            None,
-            TransformType::Polar,
-        ))
+        )
     }
 
     /// Create a new `HankelTransform` from an existing `k`-space grid.
@@ -217,15 +208,7 @@ impl HankelTransform {
     /// Returns [`HankelError::EmptyGrid`] if `k_grid` is empty.
     /// Returns [`HankelError::InvalidRadius`] if the maximum value in `k_grid` produces a non-positive or NaN maximum radius.
     pub fn new_from_k_grid(order: i32, k_grid: Array1<f64>) -> Result<Self, HankelError> {
-        let kernel =
-            build_qdht_grid_and_matrices(order, &GridSpec::KGrid(&k_grid), TransformType::Polar)?;
-        Ok(Self::from_kernel(
-            order,
-            kernel,
-            None,
-            Some(k_grid),
-            TransformType::Polar,
-        ))
+        Self::from_grid_spec(order, GridSpec::KGrid(k_grid), TransformType::Polar)
     }
 
     /// Create a new spherical `HankelTransform` by explicitly specifying the maximum radius and number of points.
@@ -254,8 +237,6 @@ impl HankelTransform {
                 max_radius,
                 n_points,
             },
-            None,
-            None,
             TransformType::Spherical,
         )
     }
@@ -281,18 +262,11 @@ impl HankelTransform {
         order: i32,
         radial_grid: Array1<f64>,
     ) -> Result<Self, HankelError> {
-        let kernel = build_qdht_grid_and_matrices(
+        Self::from_grid_spec(
             order,
-            &GridSpec::RadialGrid(&radial_grid),
+            GridSpec::RadialGrid(radial_grid),
             TransformType::Spherical,
-        )?;
-        Ok(Self::from_kernel(
-            order,
-            kernel,
-            Some(radial_grid),
-            None,
-            TransformType::Spherical,
-        ))
+        )
     }
 
     /// Create a new spherical `HankelTransform` from an existing `k`-space grid.
@@ -313,45 +287,21 @@ impl HankelTransform {
     /// The [online `hankrs` book](https://etfrogers.github.io/hankrs/spherical_known_transforms.html)
     /// gives details of and demonstrates verified transform pairs (Gaussian and top-hat) for the spherical QDHT.
     pub fn new_spherical_from_k_grid(order: i32, k_grid: Array1<f64>) -> Result<Self, HankelError> {
-        let kernel = build_qdht_grid_and_matrices(
-            order,
-            &GridSpec::KGrid(&k_grid),
-            TransformType::Spherical,
-        )?;
-        Ok(Self::from_kernel(
-            order,
-            kernel,
-            None,
-            Some(k_grid),
-            TransformType::Spherical,
-        ))
+        Self::from_grid_spec(order, GridSpec::KGrid(k_grid), TransformType::Spherical)
     }
 
     fn from_grid_spec(
         order: i32,
-        grid_spec: GridSpec<'_>,
-        original_radial_grid: Option<Array1<f64>>,
-        original_k_grid: Option<Array1<f64>>,
+        grid_spec: GridSpec,
         transform_type: TransformType,
     ) -> Result<Self, HankelError> {
         let kernel = build_qdht_grid_and_matrices(order, &grid_spec, transform_type)?;
-        Ok(Self::from_kernel(
-            order,
-            kernel,
-            original_radial_grid,
-            original_k_grid,
-            transform_type,
-        ))
-    }
-
-    fn from_kernel(
-        order: i32,
-        kernel: crate::bessel::QdhtGridAndMatrices,
-        original_radial_grid: Option<Array1<f64>>,
-        original_k_grid: Option<Array1<f64>>,
-        transform_type: TransformType,
-    ) -> Self {
-        Self {
+        let (original_radial_grid, original_k_grid) = match grid_spec {
+            GridSpec::MaxRadius { .. } => (None, None),
+            GridSpec::RadialGrid(rg) => (Some(rg), None),
+            GridSpec::KGrid(kg) => (None, Some(kg)),
+        };
+        Ok(Self {
             order,
             n_points: kernel.n_points,
             max_radius: kernel.max_radius,
@@ -366,7 +316,7 @@ impl HankelTransform {
             m_qdht: kernel.m_qdht,
             iqdht_scale: kernel.iqdht_scale,
             transform_type,
-        }
+        })
     }
 
     /// Returns the order `p` of the transform.
