@@ -30,7 +30,7 @@ all-features = true
 [dependencies]
 ndarray = { version = "0.17", features = ["approx", "rayon"] }
 ndarray-stats = "0.7.0"
-bytemuck = "1"
+bytemuck = { version = "1", features = ["extern_crate_alloc"] }
 num-complex = {version = "0.4.6", features = [ "bytemuck" ] }
 approx = "0.5.1"
 ndarray-interp = "0.6.0"
@@ -65,4 +65,8 @@ debug = true
 
 [[bench]]
 name = "hankel_benchmark"
+harness = false
+
+[[bench]]
+name = "spline_benchmark"
 harness = false
