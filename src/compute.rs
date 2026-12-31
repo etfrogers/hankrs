@@ -193,7 +193,16 @@ impl HankelScalar for f64 {
         D: Dimension + RemoveAxis,
         Dim<[usize; 1]>: DimAdd<<D as Dimension>::Smaller>,
     {
-        spline_f64(x0, y0, x, axis)
+        let mut y = spline_f64(x0, y0, x, axis);
+        // `spline_f64` returns C-order for `Axis(0)` and swapped strides for `axis != Axis(0)`.
+        // 2D `f64` GEMM (`dgemm` and `matrixmultiply`) handles F-order strides natively at full
+        // speed, so only transpose back to C-order for 3D+ arrays where N-D -> 2D compaction
+        // requires `as_slice()`.
+        let force_c_order = axis != Axis(0) && y.ndim() > 2;
+        if force_c_order {
+            y = y.as_standard_layout().into_owned();
+        }
+        y
     }
 
     fn transform_2d(matrix: &ArrayRef2<f64>, input: &ArrayRef2<f64>, axis: Axis) -> Array2<f64> {
@@ -257,9 +266,23 @@ impl HankelScalar for Complex<f64> {
     {
         let real_part = spline_f64(x0, &y0.mapv(|c| c.re), x, axis);
         let imag_part = spline_f64(x0, &y0.mapv(|c| c.im), x, axis);
-        Zip::from(&real_part)
-            .and(&imag_part)
-            .map_collect(|&r, &i| Complex::new(r, i))
+        // `Axis(0)` is already C-order. For `axis != Axis(0)`, pay the F->C transpose only when
+        // downstream transforms use `as_slice()`: 3D+ N-D compaction always requires C-order, and
+        // 2D `Axis(1)` uses the `bytemuck` strided GEMM fast path only when `blas` is disabled
+        // (with `blas`, 2D `Axis(1)` unpacks `re`/`im` regardless of input layout).
+        let force_c_order = axis != Axis(0) && (real_part.ndim() > 2 || !cfg!(feature = "blas"));
+        if force_c_order {
+            let mut out = Array::zeros(real_part.raw_dim());
+            Zip::from(&mut out)
+                .and(&real_part)
+                .and(&imag_part)
+                .for_each(|o, &r, &i| *o = Complex::new(r, i));
+            out
+        } else {
+            Zip::from(&real_part)
+                .and(&imag_part)
+                .map_collect(|&r, &i| Complex::new(r, i))
+        }
     }
 
     fn transform_2d(matrix: &ArrayRef2<f64>, input: &ArrayRef2<Self>, axis: Axis) -> Array2<Self> {
