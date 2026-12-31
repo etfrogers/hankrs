@@ -264,13 +264,55 @@ impl HankelScalar for Complex<f64> {
         D: Dimension + RemoveAxis,
         Dim<[usize; 1]>: DimAdd<<D as Dimension>::Smaller>,
     {
-        let real_part = spline_f64(x0, &y0.mapv(|c| c.re), x, axis);
-        let imag_part = spline_f64(x0, &y0.mapv(|c| c.im), x, axis);
         // `Axis(0)` is already C-order. For `axis != Axis(0)`, pay the F->C transpose only when
         // downstream transforms use `as_slice()`: 3D+ N-D compaction always requires C-order, and
         // 2D `Axis(1)` uses the `bytemuck` strided GEMM fast path only when `blas` is disabled
         // (with `blas`, 2D `Axis(1)` unpacks `re`/`im` regardless of input layout).
-        let force_c_order = axis != Axis(0) && (real_part.ndim() > 2 || !cfg!(feature = "blas"));
+        let force_c_order = axis != Axis(0) && (y0.ndim() > 2 || !cfg!(feature = "blas"));
+
+        if !y0.is_empty() {
+            // Fast path 1: C-contiguous N-D `Complex<f64>` along `Axis(0)` (including 1D).
+            // Reinterprets `(n, k)` `Complex<f64>` as `(n, 2 * k)` `f64` with contiguous trailing
+            // stride so `Interp1DBuilder` runs once with zero `re`/`im` copies.
+            // (We intentionally avoid a 3D `(outer, n, 2 * inner)` view for `axis != Axis(0)`,
+            // as non-contiguous trailing axes `(outer, 2 * inner)` degrade `ndarray-interp`.)
+            if axis == Axis(0)
+                && let Some(y0_slice) = y0.as_slice()
+            {
+                let n = y0.len_of(Axis(0));
+                let k = y0_slice.len() / n;
+                let mut out_dim = y0.raw_dim();
+                out_dim[0] = x.len();
+                let vec_cplx = spline_complex_axis0_slice(x0, y0_slice, n, k, x);
+                return Array::from_shape_vec(out_dim, vec_cplx).unwrap();
+            }
+
+            // Fast path 2: F-contiguous 2D `Complex<f64>` along `Axis(1)` (`y0.t()` is C-order
+            // along `Axis(0)`).
+            if axis == Axis(1)
+                && let Ok(y2d) = y0.view().into_dimensionality::<Ix2>()
+                && let Some(t_slice) = y2d.t().as_slice()
+            {
+                let (m, n) = y2d.dim();
+                let vec_cplx = spline_complex_axis0_slice(x0, t_slice, n, m, x);
+                let out_f = Array2::from_shape_vec((x.len(), m), vec_cplx)
+                    .unwrap()
+                    .reversed_axes();
+                let out_2d = if force_c_order {
+                    out_f.as_standard_layout().into_owned()
+                } else {
+                    out_f
+                };
+                return out_2d.into_dimensionality::<D>().unwrap();
+            }
+        }
+
+        // Fallback for remaining layouts/axes (e.g. 2D C-order `Axis(1)`, 2D F-order `Axis(0)`,
+        // 3D+ `axis != Axis(0)`, and strided views): solve real and imaginary splines in parallel.
+        let (real_part, imag_part) = rayon::join(
+            || spline_f64(x0, &y0.mapv(|c| c.re), x, axis),
+            || spline_f64(x0, &y0.mapv(|c| c.im), x, axis),
+        );
         if force_c_order {
             let mut out = Array::zeros(real_part.raw_dim());
             Zip::from(&mut out)
@@ -483,4 +525,25 @@ fn transform_by_lines_into<T: HankelScalar, D: Dimension>(
         .for_each(|(mut out_line, fr_line)| {
             T::dot_real_matrix_into(matrix, &fr_line, scaling, &mut out_line);
         });
+}
+
+/// Interpolates a C-contiguous `(n, k)` slice of `Complex<f64>` along `Axis(0)` by viewing it as
+/// a `(n, 2 * k)` `f64` array so `Interp1DBuilder` runs once with stride-1 trailing columns.
+fn spline_complex_axis0_slice(
+    x0: &ArrayRef1<f64>,
+    slice: &[Complex<f64>],
+    n: usize,
+    k: usize,
+    x: &ArrayRef1<f64>,
+) -> Vec<Complex<f64>> {
+    let f64_slice: &[f64] = bytemuck::cast_slice(slice);
+    let in_2d = ArrayView2::from_shape((n, 2 * k), f64_slice).unwrap();
+    let out_2d = spline_f64(x0, &in_2d, x, Axis(0));
+    let (mut vec_f64, offset) = out_2d.into_raw_vec_and_offset();
+    debug_assert_eq!(offset.unwrap_or(0), 0);
+    vec_f64.truncate(x.len() * 2 * k);
+    match bytemuck::try_cast_vec(vec_f64) {
+        Ok(v) => v,
+        Err((_, v)) => bytemuck::cast_slice::<f64, Complex<f64>>(&v).to_vec(),
+    }
 }
