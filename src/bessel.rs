@@ -4,6 +4,7 @@ use amos_bessel_rs::bessel_j;
 use bessel_zeros::{BesselFunType, fast::bessel_zeros};
 use ndarray::{Array1, Array2, Zip, s};
 use ndarray_stats::QuantileExt;
+use rayon::prelude::*;
 use real_bessel::jn as bessel_j_real;
 use roots::{SimpleConvergency, find_root_brent};
 
@@ -102,26 +103,28 @@ pub(crate) fn build_qdht_grid_and_matrices(
         }
     };
 
+    let inv_jp1 = jp1.mapv(f64::recip);
     let mut t = Array2::<f64>::zeros((n_points, n_points));
     let sph_factor = (PI / (2.0 * s)).sqrt();
-    Zip::indexed(&mut t).par_for_each(|(i, j), t_val| {
-        // Only evaluate the expensive Bessel function for the upper triangle and diagonal
-        if i <= j {
-            let a_i = alpha[i];
-            let a_j = alpha[j];
-            let jp1_i = jp1[i];
-            let jp1_j = jp1[j];
-
-            let jp_val = match transform_type {
-                TransformType::Polar => bessel_j_real(order, (a_i * a_j) / s),
-                TransformType::Spherical => {
-                    spherical_jn(f64::from(order), (a_i * a_j) / s) * sph_factor
-                }
-            };
-            // Write directly into the final T matrix
-            *t_val = 2.0 * jp_val / (jp1_i * jp1_j * s);
-        }
-    });
+    // Evaluate only the upper triangle (`j >= i`), using fine-grained row work-stealing
+    // (`with_max_len(4)`) so heavier top rows balance dynamically across P-cores and E-cores.
+    t.outer_iter_mut()
+        .into_par_iter()
+        .enumerate()
+        .with_max_len(4)
+        .for_each(|(i, mut row)| {
+            let a_i_over_s = alpha[i] / s;
+            let row_scale = (2.0 / s) * inv_jp1[i];
+            let row_slice = row.as_slice_mut().unwrap();
+            for j in i..n_points {
+                let arg = a_i_over_s * alpha[j];
+                let jp_val = match transform_type {
+                    TransformType::Polar => bessel_j_real(order, arg),
+                    TransformType::Spherical => spherical_jn(f64::from(order), arg) * sph_factor,
+                };
+                row_slice[j] = jp_val * (row_scale * inv_jp1[j]);
+            }
+        });
     // Mirror to the lower triangle sequentially
     // Memory copying is instantaneous compared to evaluating the Bessel library
     for i in 0..n_points {
@@ -131,7 +134,6 @@ pub(crate) fn build_qdht_grid_and_matrices(
     }
 
     let iqdht_scale = jv_over_jr_scale.powi(-2);
-    let inv_jp1 = jp1.mapv(f64::recip);
 
     let mut m_qdht = Array2::<f64>::zeros((n_points, n_points));
     Zip::indexed(&mut m_qdht)
