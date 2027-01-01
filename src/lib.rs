@@ -1,9 +1,18 @@
 //! A library for performing quasi-discrete Hankel transforms.
 //!
-//! This crate provides tools for efficiently computing Hankel transforms
+//! This crate provides tools for efficiently computing polar and spherical Hankel transforms
 //! of various orders using a quasi-discrete approximation. It operates seamlessly
-//! on `ndarray` arrays and natively supports both real (`f64`) and complex
-//! (`num_complex::Complex64`) numbers via the [`HankelScalar`] trait.
+//! on N-dimensional `ndarray` arrays, natively supports both real (`f64`) and complex
+//! (`num_complex::Complex64`) numbers via the [`HankelScalar`] trait, and offers both
+//! allocating ([`HankelTransform::qdht`], [`HankelTransform::iqdht`]) and buffer-reusing
+//! ([`HankelTransform::qdht_into`], [`HankelTransform::iqdht_into`]) APIs.
+//!
+//! # Cargo Features
+//!
+//! * **`blas`** *(optional)* — Enables hardware-accelerated BLAS matrix kernels via
+//!   `ndarray/blas` (the downstream binary crate must link a BLAS provider such as
+//!   `blas-src`). Without this feature, `hankrs` builds in pure Rust with parallel Rayon
+//!   matrix multiplication.
 //!
 //! # Compatibility
 //!
@@ -34,21 +43,18 @@
 //! // The transformed values are evaluated at `transformer.kr()` (or `transformer.frequency()`)
 //! ```
 
-// Not using BLAS increases time by 4% on a qdht with 256 points, and 233% on a qdht with 1024 points
-// Using bessel_zeros fast mode, and real_bessel, speeds up creation by a factor of 4.
 #![warn(clippy::all, clippy::pedantic)]
 #![warn(missing_docs)]
 
-mod hankel;
+mod bessel;
+mod compute;
+mod interp;
+mod transform;
+mod types;
 
 /// Convenience functions for performing one-off Hankel transforms.
 pub mod one_shot;
 
-/// The primary struct used for computing Hankel transforms.
-pub use hankel::{HankelError, HankelScalar, HankelTransform, TransformType};
-
-#[cfg(test)]
-pub(crate) use hankel::{spherical_jn, spherical_jn_zeros};
-
-#[cfg(test)]
-mod tests;
+pub use compute::HankelScalar;
+pub use transform::HankelTransform;
+pub use types::{HankelError, TransformType};

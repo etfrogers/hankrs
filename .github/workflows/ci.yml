@@ -34,10 +34,15 @@ jobs:
         run: cargo build --verbose
 
       - name: Syntax check
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Syntax check (all features)
         run: cargo clippy --all-targets --all-features -- -D warnings
 
       - name: Build docs
-        run: cargo doc --no-deps
+        env:
+          RUSTDOCFLAGS: -D warnings
+        run: cargo doc --no-deps --all-features
 
       - name: Verify package
         run: cargo package --verbose
@@ -47,6 +52,9 @@ jobs:
 
       - name: Run release tests # will run again below to get coverage stats, but this gets us to fail fast if tests fail
         run: cargo test --release
+
+      - name: Run release tests (blas)
+        run: cargo test --release --features blas
 
       - name: Generate code coverage
         run: cargo llvm-cov --all-features --workspace --lcov --output-path lcov.info

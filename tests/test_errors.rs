@@ -1,6 +1,8 @@
 #[cfg(feature = "blas")]
 extern crate blas_src;
 
+use std::assert_matches;
+
 use hankrs::{HankelError, HankelTransform};
 use ndarray::array;
 
@@ -8,27 +10,45 @@ use ndarray::array;
 fn test_error_empty_grid() {
     // Zero points should return EmptyGrid
     let result = HankelTransform::new(0, 10.0, 0);
-    assert!(matches!(result, Err(HankelError::EmptyGrid)));
+    assert_matches!(result, Err(HankelError::EmptyGrid));
 
     // Empty original r grid should also return EmptyGrid
     let empty_grid = array![];
     let result2 = HankelTransform::new_from_r_grid(0, empty_grid);
-    assert!(matches!(result2, Err(HankelError::EmptyGrid)));
+    assert_matches!(result2, Err(HankelError::EmptyGrid));
 }
 
 #[test]
 fn test_error_invalid_radius() {
     // Zero radius should return InvalidRadius
     let result = HankelTransform::new(0, 0.0, 256);
-    assert!(matches!(result, Err(HankelError::InvalidRadius)));
+    assert_matches!(result, Err(HankelError::InvalidRadius));
 
     // Negative radius should return InvalidRadius
-    let result2 = HankelTransform::new(0, -10.0, 256);
-    assert!(matches!(result2, Err(HankelError::InvalidRadius)));
+    let result = HankelTransform::new(0, -10.0, 256);
+    assert_matches!(result, Err(HankelError::InvalidRadius));
 
-    // Negative radius should return InvalidRadius
-    let result2 = HankelTransform::new(0, f64::NAN, 256);
-    assert!(matches!(result2, Err(HankelError::InvalidRadius)));
+    // NaN radius should return InvalidRadius
+    let result = HankelTransform::new(0, f64::NAN, 256);
+    assert_matches!(result, Err(HankelError::InvalidRadius));
+
+    // Infinite radii (+inf and -inf) should return InvalidRadius
+    let result = HankelTransform::new(0, f64::INFINITY, 256);
+    assert_matches!(result, Err(HankelError::InvalidRadius));
+
+    let result = HankelTransform::new(0, f64::NEG_INFINITY, 256);
+    assert_matches!(result, Err(HankelError::InvalidRadius));
+
+    // NaN-containing r_grid and k_grid should return InvalidRadius (not EmptyGrid)
+    let result = HankelTransform::new_from_r_grid(0, array![0.0, 1.0, f64::NAN]);
+    assert_matches!(result, Err(HankelError::InvalidRadius));
+
+    let result = HankelTransform::new_from_k_grid(0, array![0.0, 1.0, f64::NAN]);
+    assert_matches!(result, Err(HankelError::InvalidRadius));
+
+    // All-zero k_grid (which produces max_radius = +inf) should return InvalidRadius
+    let result = HankelTransform::new_from_k_grid(0, array![0.0, 0.0]);
+    assert_matches!(result, Err(HankelError::InvalidRadius));
 }
 
 #[test]
@@ -41,12 +61,46 @@ fn test_error_interpolation_missing_grid() {
     // Attempting to interpolate onto transform k grid should fail
     // because no original_k_grid was provided during construction
     let result = transformer.to_transform_k(&some_data);
-    assert!(matches!(result, Err(HankelError::Interpolation(_))));
+    assert_matches!(result, Err(HankelError::Interpolation(_)));
 
     // Attempting to interpolate onto original r grid should fail
     // because no original_r_grid was provided during construction
     let result2 = transformer.to_original_r(&some_data);
-    assert!(matches!(result2, Err(HankelError::Interpolation(_))));
+    assert_matches!(result2, Err(HankelError::Interpolation(_)));
+}
+
+#[test]
+fn test_interpolation_grid_availability() {
+    use hankrs::TransformType;
+    use ndarray::{Array1, Axis};
+
+    let grid = Array1::linspace(0.0, 3.0, 256);
+    let fun = Array1::<f64>::ones(256);
+
+    let transformer = HankelTransform::new(0, 3.0, 256).unwrap();
+    assert_eq!(transformer.transform_type(), TransformType::Polar);
+    assert!(transformer.to_original_r(&fun).is_err());
+    assert!(transformer.to_original_k(&fun).is_err());
+    assert!(transformer.to_original_r_nd(&fun, Axis(0)).is_err());
+    assert!(transformer.to_original_k_nd(&fun, Axis(0)).is_err());
+    assert!(transformer.to_transform_r_nd(&fun, Axis(0)).is_err());
+    assert!(transformer.to_transform_k_nd(&fun, Axis(0)).is_err());
+
+    let transformer = HankelTransform::new_from_r_grid(0, grid.clone()).unwrap();
+    assert!(transformer.to_original_r(&fun).is_ok());
+    assert!(transformer.to_original_k(&fun).is_err());
+    assert!(transformer.to_original_r_nd(&fun, Axis(0)).is_ok());
+    assert!(transformer.to_original_k_nd(&fun, Axis(0)).is_err());
+    assert!(transformer.to_transform_r_nd(&fun, Axis(0)).is_ok());
+    assert!(transformer.to_transform_k_nd(&fun, Axis(0)).is_err());
+
+    let transformer = HankelTransform::new_from_k_grid(0, grid).unwrap();
+    assert!(transformer.to_original_r(&fun).is_err());
+    assert!(transformer.to_original_k(&fun).is_ok());
+    assert!(transformer.to_original_r_nd(&fun, Axis(0)).is_err());
+    assert!(transformer.to_original_k_nd(&fun, Axis(0)).is_ok());
+    assert!(transformer.to_transform_r_nd(&fun, Axis(0)).is_err());
+    assert!(transformer.to_transform_k_nd(&fun, Axis(0)).is_ok());
 }
 
 #[test]
