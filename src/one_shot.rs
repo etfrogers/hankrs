@@ -18,7 +18,7 @@ use crate::{HankelError, HankelScalar, HankelTransform};
 /// # Arguments
 /// * `r` - The radial coordinates at which the function is sampled.
 /// * `f` - The value of the function to be transformed.
-/// * `order` - The order of the Hankel Transform to perform. Defaults to 0.
+/// * `order` - The order of the Hankel Transform to perform.
 /// * `axis` - Axis over which to compute the Hankel transform.
 ///
 /// # Returns
@@ -26,7 +26,11 @@ use crate::{HankelError, HankelScalar, HankelTransform};
 ///
 /// # Errors
 /// Returns [`HankelError::EmptyGrid`] if `r` is empty, or [`HankelError::InvalidRadius`]
-/// if the maximum value in `r` is non-positive or NaN.
+/// if `r` contains `NaN` or its maximum value is non-positive or non-finite.
+///
+/// # Panics
+/// Panics if `axis` is out of bounds for `f`, if `f.len_of(axis)` does not match `r.len()`,
+/// or if `r` is not strictly increasing or has too few points for cubic spline interpolation.
 pub fn qdht<T: HankelScalar, D>(
     r: Array1<f64>,
     f: &ArrayRef<T, D>,
@@ -59,7 +63,7 @@ where
 /// # Arguments
 /// * `k` - The `k` coordinates at which the function is sampled.
 /// * `f` - The value of the function to be transformed.
-/// * `order` - The order of the Hankel Transform to perform. Defaults to 0.
+/// * `order` - The order of the Hankel Transform to perform.
 /// * `axis` - Axis over which to compute the Hankel transform.
 ///
 /// # Returns
@@ -67,7 +71,11 @@ where
 ///
 /// # Errors
 /// Returns [`HankelError::EmptyGrid`] if `k` is empty, or [`HankelError::InvalidRadius`]
-/// if the maximum value in `k` produces a non-positive or NaN maximum radius.
+/// if `k` contains `NaN` or its maximum value produces a non-positive or non-finite maximum radius.
+///
+/// # Panics
+/// Panics if `axis` is out of bounds for `f`, if `f.len_of(axis)` does not match `k.len()`,
+/// or if `k` is not strictly increasing or has too few points for cubic spline interpolation.
 pub fn iqdht<T: HankelScalar, D>(
     k: Array1<f64>,
     f: &ArrayRef<T, D>,
@@ -106,8 +114,12 @@ where
 ///
 /// # Errors
 /// Returns [`HankelError::EmptyGrid`] if `r` is empty, [`HankelError::InvalidOrder`]
-/// if `order` is negative, or [`HankelError::InvalidRadius`] if the maximum value in `r`
-/// is non-positive or NaN.
+/// if `order` is negative, or [`HankelError::InvalidRadius`] if `r` contains `NaN` or its
+/// maximum value is non-positive or non-finite.
+///
+/// # Panics
+/// Panics if `axis` is out of bounds for `f`, if `f.len_of(axis)` does not match `r.len()`,
+/// or if `r` is not strictly increasing or has too few points for cubic spline interpolation.
 ///
 /// # See Also
 /// The [online `hankrs` book](https://etfrogers.github.io/hankrs/spherical_known_transforms.html)
@@ -150,8 +162,12 @@ where
 ///
 /// # Errors
 /// Returns [`HankelError::EmptyGrid`] if `k` is empty, [`HankelError::InvalidOrder`]
-/// if `order` is negative, or [`HankelError::InvalidRadius`] if the maximum value in `k`
-/// produces a non-positive or NaN maximum radius.
+/// if `order` is negative, or [`HankelError::InvalidRadius`] if `k` contains `NaN` or its
+/// maximum value produces a non-positive or non-finite maximum radius.
+///
+/// # Panics
+/// Panics if `axis` is out of bounds for `f`, if `f.len_of(axis)` does not match `k.len()`,
+/// or if `k` is not strictly increasing or has too few points for cubic spline interpolation.
 ///
 /// # See Also
 /// The [online `hankrs` book](https://etfrogers.github.io/hankrs/spherical_known_transforms.html)

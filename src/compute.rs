@@ -56,6 +56,10 @@ pub trait HankelScalar: Clone + Zero + Send + Sync + std::ops::MulAssign<f64> {
     }
 
     /// Interpolates the array along the specified axis using a cubic spline.
+    ///
+    /// # Panics
+    /// Panics if `axis` is out of bounds for `y0`, if `y0.len_of(axis)` does not match `x0.len()`,
+    /// or if `x0` is not strictly increasing or has too few points for cubic spline interpolation.
     fn spline<D>(
         x0: &ArrayRef1<f64>,
         y0: &ArrayRef<Self, D>,
@@ -499,6 +503,8 @@ fn transform_by_2d_compaction_into<T: HankelScalar, D: Dimension>(
             }
             #[cfg(feature = "blas")]
             {
+                // Iterate outer slices sequentially when BLAS is enabled so we do not
+                // oversubscribe the BLAS library's own internal thread pool.
                 for (f_2d, mut out_2d) in f_3d.outer_iter().zip(out_3d.outer_iter_mut()) {
                     T::transform_2d_into(matrix, &f_2d, Axis(0), scaling, &mut out_2d);
                 }

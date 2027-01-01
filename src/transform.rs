@@ -63,7 +63,7 @@ use crate::types::{HankelError, TransformType};
 ///
 /// > *"Computation of quasi-discrete Hankel transforms of the integer
 /// > order for propagating optical wave fields"*
-/// > Manuel Guizar-Sicairos and Julio C. Guitierrez-Vega
+/// > Manuel Guizar-Sicairos and Julio C. Gutiérrez-Vega
 /// > J. Opt. Soc. Am. A **21** (1) 53-58 (2004)
 ///
 /// The algorithm also uses root finding to calculate the roots of the bessel function.
@@ -134,12 +134,19 @@ impl RelativeEq for HankelTransform {
         epsilon: Self::Epsilon,
         max_relative: Self::Epsilon,
     ) -> bool {
+        // `original_radial_grid` and `original_k_grid` are intentionally excluded so that
+        // transformers representing the same QDHT mathematical operator compare approximately
+        // equal regardless of which constructor created them.
         self.order == other.order
             && self.transform_type == other.transform_type
             && self.n_points == other.n_points
             && self
                 .max_radius
                 .relative_eq(&other.max_radius, epsilon, max_relative)
+            && self.max_v.relative_eq(&other.max_v, epsilon, max_relative)
+            && self
+                .max_kr
+                .relative_eq(&other.max_kr, epsilon, max_relative)
             && self.r.relative_eq(&other.r, epsilon, max_relative)
             && self.kr.relative_eq(&other.kr, epsilon, max_relative)
             && self.v.relative_eq(&other.v, epsilon, max_relative)
@@ -163,7 +170,7 @@ impl HankelTransform {
     ///
     /// # Errors
     /// Returns [`HankelError::EmptyGrid`] if `n_points` is zero.
-    /// Returns [`HankelError::InvalidRadius`] if `max_radius` is non-positive or NaN.
+    /// Returns [`HankelError::InvalidRadius`] if `max_radius` is non-positive or non-finite.
     pub fn new(order: i32, max_radius: f64, n_points: usize) -> Result<Self, HankelError> {
         Self::from_grid_spec(
             order,
@@ -186,7 +193,7 @@ impl HankelTransform {
     ///
     /// # Errors
     /// Returns [`HankelError::EmptyGrid`] if `radial_grid` is empty.
-    /// Returns [`HankelError::InvalidRadius`] if the maximum value in `radial_grid` is non-positive or NaN.
+    /// Returns [`HankelError::InvalidRadius`] if `radial_grid` contains `NaN` or its maximum value is non-positive or non-finite.
     pub fn new_from_r_grid(order: i32, radial_grid: Array1<f64>) -> Result<Self, HankelError> {
         Self::from_grid_spec(
             order,
@@ -206,7 +213,7 @@ impl HankelTransform {
     ///
     /// # Errors
     /// Returns [`HankelError::EmptyGrid`] if `k_grid` is empty.
-    /// Returns [`HankelError::InvalidRadius`] if the maximum value in `k_grid` produces a non-positive or NaN maximum radius.
+    /// Returns [`HankelError::InvalidRadius`] if `k_grid` contains `NaN` or its maximum value produces a non-positive or non-finite maximum radius.
     pub fn new_from_k_grid(order: i32, k_grid: Array1<f64>) -> Result<Self, HankelError> {
         Self::from_grid_spec(order, GridSpec::KGrid(k_grid), TransformType::Polar)
     }
@@ -221,7 +228,7 @@ impl HankelTransform {
     /// # Errors
     /// Returns [`HankelError::EmptyGrid`] if `n_points` is zero.
     /// Returns [`HankelError::InvalidOrder`] if `order` is negative.
-    /// Returns [`HankelError::InvalidRadius`] if `max_radius` is non-positive or NaN.
+    /// Returns [`HankelError::InvalidRadius`] if `max_radius` is non-positive or non-finite.
     ///
     /// # See Also
     /// The [online `hankrs` book](https://etfrogers.github.io/hankrs/spherical_known_transforms.html)
@@ -253,7 +260,7 @@ impl HankelTransform {
     /// # Errors
     /// Returns [`HankelError::EmptyGrid`] if `radial_grid` is empty.
     /// Returns [`HankelError::InvalidOrder`] if `order` is negative.
-    /// Returns [`HankelError::InvalidRadius`] if the maximum value in `radial_grid` is non-positive or NaN.
+    /// Returns [`HankelError::InvalidRadius`] if `radial_grid` contains `NaN` or its maximum value is non-positive or non-finite.
     ///
     /// # See Also
     /// The [online `hankrs` book](https://etfrogers.github.io/hankrs/spherical_known_transforms.html)
@@ -281,7 +288,7 @@ impl HankelTransform {
     /// # Errors
     /// Returns [`HankelError::EmptyGrid`] if `k_grid` is empty.
     /// Returns [`HankelError::InvalidOrder`] if `order` is negative.
-    /// Returns [`HankelError::InvalidRadius`] if the maximum value in `k_grid` produces a non-positive or NaN maximum radius.
+    /// Returns [`HankelError::InvalidRadius`] if `k_grid` contains `NaN` or its maximum value produces a non-positive or non-finite maximum radius.
     ///
     /// # See Also
     /// The [online `hankrs` book](https://etfrogers.github.io/hankrs/spherical_known_transforms.html)
@@ -385,9 +392,8 @@ impl HankelTransform {
     /// a convenient way of doing this.
     ///
     /// # Arguments
-    /// * `function` - The function to be interpolated. Specified at the radial points
+    /// * `function` - The 1D function to be interpolated, specified at the radial points
     ///   from [`HankelTransform::original_radial_grid`].
-    /// * `axis` - Axis representing the radial dependence of `function`.
     ///
     /// # Returns
     /// Interpolated function suitable for passing to
@@ -396,6 +402,10 @@ impl HankelTransform {
     /// # Errors
     /// Returns [`HankelError::Interpolation`] if the [`HankelTransform`] object was not constructed
     /// with an original radial grid.
+    ///
+    /// # Panics
+    /// Panics if `function.len()` does not match [`HankelTransform::n_points`], or if the original
+    /// radial grid is not strictly increasing or has too few points for cubic spline interpolation.
     pub fn to_transform_r<T: HankelScalar>(
         &self,
         function: &ArrayRef<T, Ix1>,
@@ -418,6 +428,11 @@ impl HankelTransform {
     /// # Errors
     /// Returns [`HankelError::Interpolation`] if the [`HankelTransform`] object was not constructed
     /// with an original radial grid.
+    ///
+    /// # Panics
+    /// Panics if `axis` is out of bounds for `function`, if `function.len_of(axis)` does not match
+    /// [`HankelTransform::n_points`], or if the original radial grid is not strictly increasing or
+    /// has too few points for cubic spline interpolation.
     pub fn to_transform_r_nd<T: HankelScalar, D: Dimension + RemoveAxis>(
         &self,
         function: &ArrayRef<T, D>,
@@ -446,9 +461,8 @@ impl HankelTransform {
     /// This method provides a convenient way of doing this.
     ///
     /// # Arguments
-    /// * `function` - The function to be interpolated. Specified at the radial points
+    /// * `function` - The 1D function to be interpolated, specified at the radial points
     ///   `self.r`.
-    /// * `axis` - Axis representing the radial dependence of `function`.
     ///
     /// # Returns
     /// Interpolated function at the points held in [`HankelTransform::original_radial_grid`].
@@ -456,6 +470,10 @@ impl HankelTransform {
     /// # Errors
     /// Returns [`HankelError::Interpolation`] if the [`HankelTransform`] object was not constructed
     /// with an original radial grid.
+    ///
+    /// # Panics
+    /// Panics if `function.len()` does not match [`HankelTransform::n_points`], or if `n_points`
+    /// is too small for cubic spline interpolation.
     pub fn to_original_r<T: HankelScalar>(
         &self,
         function: &ArrayRef<T, Ix1>,
@@ -478,6 +496,10 @@ impl HankelTransform {
     /// # Errors
     /// Returns [`HankelError::Interpolation`] if the [`HankelTransform`] object was not constructed
     /// with an original radial grid.
+    ///
+    /// # Panics
+    /// Panics if `axis` is out of bounds for `function`, if `function.len_of(axis)` does not match
+    /// [`HankelTransform::n_points`], or if `n_points` is too small for cubic spline interpolation.
     pub fn to_original_r_nd<T: HankelScalar, D>(
         &self,
         function: &ArrayRef<T, D>,
@@ -508,9 +530,8 @@ impl HankelTransform {
     /// a convenient way of doing this.
     ///
     /// # Arguments
-    /// * `function` - The function to be interpolated. Specified at the k points
+    /// * `function` - The 1D function to be interpolated, specified at the `k` points
     ///   from [`HankelTransform::original_k_grid`].
-    /// * `axis` - Axis representing the frequency dependence of `function`.
     ///
     /// # Returns
     /// Interpolated function suitable for passing to
@@ -519,6 +540,10 @@ impl HankelTransform {
     /// # Errors
     /// Returns [`HankelError::Interpolation`] if the [`HankelTransform`] object was not constructed
     /// with an original `k`-space grid.
+    ///
+    /// # Panics
+    /// Panics if `function.len()` does not match [`HankelTransform::n_points`], or if the original
+    /// `k`-space grid is not strictly increasing or has too few points for cubic spline interpolation.
     pub fn to_transform_k<T: HankelScalar>(
         &self,
         function: &ArrayRef<T, Ix1>,
@@ -541,6 +566,11 @@ impl HankelTransform {
     /// # Errors
     /// Returns [`HankelError::Interpolation`] if the [`HankelTransform`] object was not constructed
     /// with an original `k`-space grid.
+    ///
+    /// # Panics
+    /// Panics if `axis` is out of bounds for `function`, if `function.len_of(axis)` does not match
+    /// [`HankelTransform::n_points`], or if the original `k`-space grid is not strictly increasing or
+    /// has too few points for cubic spline interpolation.
     pub fn to_transform_k_nd<T: HankelScalar, D>(
         &self,
         function: &ArrayRef<T, D>,
@@ -570,9 +600,8 @@ impl HankelTransform {
     /// This method provides a convenient way of doing this.
     ///
     /// # Arguments
-    /// * `function` - The function to be interpolated. Specified at the wavenumber points
+    /// * `function` - The 1D function to be interpolated, specified at the wavenumber points
     ///   `self.kr`.
-    /// * `axis` - Axis representing the frequency dependence of `function`.
     ///
     /// # Returns
     /// Interpolated function at the points held in [`HankelTransform::original_k_grid`].
@@ -580,6 +609,10 @@ impl HankelTransform {
     /// # Errors
     /// Returns [`HankelError::Interpolation`] if the [`HankelTransform`] object was not constructed
     /// with an original `k`-space grid.
+    ///
+    /// # Panics
+    /// Panics if `function.len()` does not match [`HankelTransform::n_points`], or if `n_points`
+    /// is too small for cubic spline interpolation.
     pub fn to_original_k<T: HankelScalar>(
         &self,
         function: &ArrayRef<T, Ix1>,
@@ -602,6 +635,10 @@ impl HankelTransform {
     /// # Errors
     /// Returns [`HankelError::Interpolation`] if the [`HankelTransform`] object was not constructed
     /// with an original `k`-space grid.
+    ///
+    /// # Panics
+    /// Panics if `axis` is out of bounds for `function`, if `function.len_of(axis)` does not match
+    /// [`HankelTransform::n_points`], or if `n_points` is too small for cubic spline interpolation.
     pub fn to_original_k_nd<T: HankelScalar, D>(
         &self,
         function: &ArrayRef<T, D>,
@@ -667,8 +704,26 @@ impl HankelTransform {
     /// into a pre-allocated output buffer `out`.
     ///
     /// Existing contents of `out` are overwritten without being read, so `out` does not need
-    /// to be zeroed before reuse. For best performance and zero allocations (especially for
-    /// `Complex<f64>` and N-D arrays), pass C-contiguous arrays.
+    /// to be zeroed before reuse. `f64` transforms never allocate temporary arrays. For
+    /// `Complex<f64>` data, C-contiguous 2D and N-D arrays avoid temporary allocations along
+    /// `Axis(0)` (and along `Axis(1)` without the `blas` feature); 1D, non-contiguous, and
+    /// BLAS `Axis(1)` complex transforms still allocate temporary real/imaginary buffers.
+    ///
+    /// # Examples
+    /// ```rust
+    /// # #[cfg(feature = "blas")]
+    /// # extern crate blas_src;
+    /// use hankrs::HankelTransform;
+    /// use ndarray::{Array1, Axis};
+    ///
+    /// let transformer = HankelTransform::new(0, 10.0, 256).unwrap();
+    /// let mut r_buf = transformer.radius().mapv(|r| (-r * r).exp());
+    /// let mut k_buf = Array1::<f64>::zeros(r_buf.raw_dim());
+    ///
+    /// // Reuse `k_buf` and `r_buf` across iterations without per-call output allocations
+    /// transformer.qdht_into(&r_buf, Axis(0), &mut k_buf);
+    /// transformer.iqdht_into(&k_buf, Axis(0), &mut r_buf);
+    /// ```
     ///
     /// # Arguments
     /// * `fr` - Function in real space as a function of radius (sampled at `self.r`).
@@ -698,10 +753,11 @@ impl HankelTransform {
     /// Because the QDHT transform matrix `T` is symmetric and its own inverse, the discrete
     /// matrix operation evaluates:
     ///
-    /// `f = J_R * ( T * (F / J_V) ) = (v_max / r_max)^2 * (M_qdht * F)`
+    /// `f = J_R * ( T * (F / J_V) ) = iqdht_scale * (M_qdht * F)`
     ///
-    /// Using the scalar conversion factor `iqdht_scale = (v_max / r_max)^2`, this is evaluated
-    /// via the pre-scaled `M_qdht` matrix with fused scalar multiplication.
+    /// where `iqdht_scale = (J_R / J_V)^2` (equal to `(v_max / r_max)^2` for polar transforms
+    /// and `2 * alpha_{N+1}^3 / (pi * r_max^6)` for spherical transforms) is applied alongside
+    /// the pre-scaled `M_qdht` matrix product.
     ///
     /// # Arguments
     /// * `fv` - Function in frequency space (sampled at `self.v`).
@@ -730,8 +786,10 @@ impl HankelTransform {
     /// directly into a pre-allocated output buffer `out`.
     ///
     /// Existing contents of `out` are overwritten without being read, so `out` does not need
-    /// to be zeroed before reuse. For best performance and zero allocations (especially for
-    /// `Complex<f64>` and N-D arrays), pass C-contiguous arrays.
+    /// to be zeroed before reuse. `f64` transforms never allocate temporary arrays. For
+    /// `Complex<f64>` data, C-contiguous 2D and N-D arrays avoid temporary allocations along
+    /// `Axis(0)` (and along `Axis(1)` without the `blas` feature); 1D, non-contiguous, and
+    /// BLAS `Axis(1)` complex transforms still allocate temporary real/imaginary buffers.
     ///
     /// # Arguments
     /// * `fv` - Function in frequency space (sampled at `self.v`).
@@ -770,7 +828,11 @@ impl HankelTransform {
         &self.m_qdht * self.iqdht_scale
     }
 
-    /// Returns the scalar conversion factor relating IQDHT to QDHT: `M_iqdht = iqdht_scale * M_qdht`.
+    /// Returns the scalar conversion factor `iqdht_scale = (J_R / J_V)^2` relating IQDHT to QDHT
+    /// (`M_iqdht = iqdht_scale * M_qdht`).
+    ///
+    /// For polar transforms this equals `(v_max / r_max)^2`; for spherical transforms it equals
+    /// `2 * alpha_{N+1}^3 / (pi * r_max^6)`.
     #[must_use]
     pub fn iqdht_scale(&self) -> f64 {
         self.iqdht_scale
