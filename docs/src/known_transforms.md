@@ -16,7 +16,7 @@ Finally, we look at the function \\(f(r) = \frac{1}{r^2 + a^2}\\), the Hankel tr
 ```
 
 ## Gaussian Function
-<!-- cmdrun cargo run --example known_transforms -->
+<!-- cmdrun cargo run --release --example known_transforms -->
 ![Gaussian Function HT](images/known_transforms_gaussian.svg)
 
 ![Inverse Gaussian Function HT](images/known_transforms_inv_gaussian.svg)

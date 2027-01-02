@@ -17,7 +17,7 @@ While the zeroth order transform is demonstrated below, the `HankelTransform` ob
 transforms of any integer order.
 
 A `HankelTransform` configured for spherical symmetry can be created with
-`HankelTransform::new_spherical(order, max_radius, n_points)`.
+`HankelTransform::new_spherical(order, max_radius, n_points)` (or `new_spherical_from_r_grid` / `new_spherical_from_k_grid`, and one-off convenience functions `hankrs::one_shot::qdht_spherical` / `iqdht_spherical`).
 
 Below we verify two well-known transform pairs against their analytical results.
 
@@ -31,7 +31,7 @@ The order-0 spherical Hankel transform of the Gaussian \\(f(r) = e^{-ar^2}\\) is
 
 $$H_\text{sph}\{e^{-ar^2}\}(k) = \frac{\sqrt{\pi}}{4\\, a^{3/2}}\\, e^{-k^2 / 4a}$$
 
-<!-- cmdrun cargo run --example spherical_known_transforms -->
+<!-- cmdrun cargo run --release --example spherical_known_transforms -->
 ![Gaussian function and its spherical Hankel transform](images/spherical_known_transforms_gaussian.svg)
 
 The SQDHT (circles) closely follows the analytical result (solid line) across the

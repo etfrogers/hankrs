@@ -40,7 +40,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "spherical_known_transforms_gaussian.svg",
         &r_linear,
         &f_linear,
-        "Gaussian function: exp(-r²)",
+        "Gaussian function: exp(-2r²)",
         "Radius r",
         "Amplitude",
         0.0..4.0,

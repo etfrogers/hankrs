@@ -153,7 +153,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         &z_mm,
         &r_mm,
         &irz_vec,
-        "Radial field intensity as a function of propagation for annular beam",
+        "Radial field intensity (vectorised)",
         "Propagation distance (z) /mm",
         "Radial position (r) /mm",
         0.0..1.0,
