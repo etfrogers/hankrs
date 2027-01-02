@@ -33,4 +33,4 @@ We reproduce figure 3, applying a forward transform and an inverse transform (ro
 ## Table 1: Error Calculations
 The calculated errors for the Hankel transform and the reconstructed function match the values given in Table 1 of the Guizar-Sicairos & Guitierrez-Vega paper.
 
-<!-- cmdrun cargo run --example literature_comparison -->
+<!-- cmdrun cargo run --release --example literature_comparison -->

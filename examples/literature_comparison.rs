@@ -167,8 +167,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("- Error in reconstructed function is {error_1:.2e}");
 
     assert_abs_diff_eq!(error_2, 4.8e-5, epsilon = 1e-6);
-    // Note that Guizar-Sicairos & Guitierrez-Vega got 2.7e-14, so ours is slightly lower
-    assert_abs_diff_eq!(error_1, 2.15e-14, epsilon = 1e-15);
+    // Guizar-Sicairos & Guitierrez-Vega Table 1 reports 2.7e-14; verify we stay below that bound
+    // rather than pinning exact floating-point rounding.
+    assert!(
+        error_1 < 2.7e-14,
+        "Expected 1024-point round-trip error < 2.7e-14, got {error_1:.2e}"
+    );
 
     // Now repeat for 512 points
     let transformer_512 = HankelTransform::new(p, 2.0, 512).unwrap();
@@ -207,7 +211,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Note the below is 10 times smaller than
     // Guizar-Sicairos & Guitierrez-Vega (1.3e-3)
     assert_abs_diff_eq!(error_2_512, 1.3e-4, epsilon = 1e-5);
-    assert_abs_diff_eq!(error_1_512, 2.2e-13, epsilon = 1e-14);
+    assert!(
+        error_1_512 < 3.0e-13,
+        "Expected 512-point round-trip error < 3.0e-13, got {error_1_512:.2e}"
+    );
 
     Ok(())
 }

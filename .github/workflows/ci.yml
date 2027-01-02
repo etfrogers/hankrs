@@ -56,6 +56,14 @@ jobs:
       - name: Run release tests (blas)
         run: cargo test --release --features blas
 
+      - name: Run examples
+        run: |
+          for f in examples/*.rs; do
+            ex="$(basename "$f" .rs)"
+            echo "Running example: $ex"
+            cargo run --release --example "$ex"
+          done
+
       - name: Generate code coverage
         run: cargo llvm-cov --all-features --workspace --lcov --output-path lcov.info
 
